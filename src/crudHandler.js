@@ -9,10 +9,6 @@ import { crudClient as CRUD } from '@cocreate/crud/client';
 import { elements, keys, debounce } from "./mapRegistry.js";
 import { getDataObject } from "./getDataHandler.js";
 import { setData, setDataType } from "./setDataHandler.js";
-import {
-    deriveSubscriptionKeys,
-    getSubscription
-} from "./subscribeHandler.js";
 
 /**
  * Reads data for one or more elements based on their dataKey scope.
@@ -86,8 +82,6 @@ export async function read(element, data, dataKey) {
         }
 
         data.method = data.type + ".read";
-        const subscription = getSubscription(data);
-        if (subscription) data.subscription = subscription.string;
 
         CRUD.send(data).then(async (responseData) => {
             if (responseData) {
@@ -99,8 +93,6 @@ export async function read(element, data, dataKey) {
 
 /**
  * Persists modifications for a single element or a form container to the database.
- * Derives and attaches subscriptionKeys (both document-specific and list-scoped)
- * prior to dispatching via CRUD.send().
  * 
  * @param {Element} element - Input element or FORM instance
  * @param {Object} [action] - Action metadata object
@@ -210,11 +202,6 @@ export async function save(element, action) {
                 commit: true
             });
         }
-
-        // Derive and attach subscriptionKeys array (contains specific document key and list key)
-        const subscription = getSubscription(data[i]);
-        if (subscription) data[i].subscription = subscription.string;
-        data[i].subscriptionKeys = deriveSubscriptionKeys(data[i]);
 
         data[i] = await CRUD.send(data[i]);
         const errors = data[i]?.error;
@@ -364,15 +351,6 @@ Actions.init([
                     delete data.objectIds;
                     if (!data.object.length) continue;
                 }
-
-                // Subscribe the requester at collection scope. A grouped object
-                // array is a delete payload, not a subscribable document key.
-                const subscriptionData = { ...data };
-                delete subscriptionData.object;
-                const subscription = getSubscription(subscriptionData);
-                if (subscription)
-                    data.subscription = subscription.string;
-                data.subscriptionKeys = deriveSubscriptionKeys(data);
 
                 let response = await CRUD.send(data);
                 action.element.dispatchEvent(

@@ -1,11 +1,8 @@
 import {
     elements,
     forms,
-    keys,
-    elementSubscriptions,
-    subscriptions
+    keys
 } from "./mapRegistry.js";
-import { getSubscription } from "./subscribeHandler.js";
 import { read, save } from "./crudHandler.js";
 
 import { environment, getDataObject } from "./dataObject.js";
@@ -45,7 +42,6 @@ export function initDataKey(element, data) {
     if (!data.database && environment) data.database = environment;
 
     const dataKey = getDataKey(data);
-    const subscription = getSubscription(data);
 
     if (keys.has(dataKey.string)) {
         keys.get(dataKey.string).elements.set(element, "");
@@ -55,20 +51,6 @@ export function initDataKey(element, data) {
             data,
             dataKey
         });
-    }
-
-    if (subscription) {
-        let subscriptionEntry = subscriptions.get(subscription.string);
-        if (subscriptionEntry) {
-            subscriptionEntry.elements.add(element);
-        } else {
-            subscriptionEntry = {
-                elements: new Set([element]),
-                subscription
-            };
-            subscriptions.set(subscription.string, subscriptionEntry);
-        }
-        elementSubscriptions.set(element, subscription.string);
     }
 
     elements.set(element, dataKey.string);
@@ -160,7 +142,7 @@ export function getDataElements(data) {
 }
 
 /**
- * Evaluates registered client keys against a payload to identify subscriptions.
+ * Evaluates registered client keys against a payload to identify matching data bindings.
  * 
  * @param {Object} data 
  * @returns {string[]} Matching key strings

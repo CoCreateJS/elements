@@ -11,9 +11,7 @@ async function setup() {
     const registries = {
         elements: new Map(),
         forms: new Map(),
-        keys: new Map(),
-        elementSubscriptions: new Map(),
-        subscriptions: new Map()
+        keys: new Map()
     };
     const stubs = {
         '@cocreate/utils': {
@@ -21,7 +19,6 @@ async function setup() {
             checkValue: () => true
         },
         'mapRegistry.js': registries,
-        'subscribeHandler.js': { getSubscription: () => null },
         'crudHandler.js': { read() {}, save() {} }
     };
     const modules = new Map();
@@ -56,7 +53,7 @@ function field(form, key, value) {
         data: { array: 'organizations', object: '', key },
         form,
         attributes: [],
-        closest: () => form,
+        closest: selector => selector === 'form' ? form : null,
         getAttribute: name => name === 'key' ? key : null,
         hasAttribute: name => name === 'key',
         getValue: async () => value,

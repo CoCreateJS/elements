@@ -9,9 +9,9 @@ async function loadSetData() {
     const source = fs.readFileSync(path.join(__dirname, '../src/setDataHandler.js'), 'utf8');
     const module = new vm.SourceTextModule(source, { context });
     const utils = {
-        dotNotationToObject: value => value, queryData: () => true,
+        dotNotationToObject: value => value, createUpdate: (current, update) => Object.assign(current, update), queryData: () => true,
         searchData: () => true, sortData: value => value,
-        getAttributes: element => ({ key: element.getAttribute('key'), isRead: element.getAttribute('read') }),
+        getAttributes: element => ({ key: element.getAttribute('key') ?? undefined, isRead: element.getAttribute('read') }),
         checkValue: () => true,
         getValueFromObject: (object, key) => object[key]
     };

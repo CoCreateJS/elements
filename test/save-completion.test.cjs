@@ -18,8 +18,6 @@ test('save waits for the response to be applied before its caller continues', as
         getData: async () => [{ type: 'object', array: 'clusters', object: { name: 'Cluster' } }]
     };
     const save = vm.runInNewContext(`(${saveCode})`, {
-        getSubscription: () => null,
-        deriveSubscriptionKeys: () => [],
         CRUD: { send: async () => ({
             type: 'object', method: 'object.create', array: 'clusters',
             object: [{ _id: '65f8cb447b39a3c1a8904e22' }]

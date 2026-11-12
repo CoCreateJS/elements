@@ -22,11 +22,11 @@ async function loadSetDataType(watchedElements = []) {
     const module = new vm.SourceTextModule(source, { context });
     const modules = {
         "@cocreate/utils": {
-            dotNotationToObject: value => value,
+            dotNotationToObject: value => value, createUpdate: (current, update) => Object.assign(current, update),
             queryData: () => true,
             searchData: () => true,
             sortData: value => value,
-            getAttributes: element => ({ key: element.getAttribute('key') }),
+            getAttributes: element => ({ key: element.getAttribute('key') ?? undefined }),
             checkValue: () => true,
             getValueFromObject: () => undefined
         },

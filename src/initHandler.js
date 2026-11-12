@@ -10,11 +10,8 @@ import {
     elements,
     forms,
     keys,
-    debounce,
-    elementSubscriptions,
-    subscriptions
+    debounce
 } from "./mapRegistry.js";
-import { unsubscribe } from "./subscribeHandler.js";
 
 const selector = "[storage], [database], [array], [render-json]";
 
@@ -142,8 +139,7 @@ export async function initElement(el) {
 }
 
 /**
- * Removes elements from tracking maps and dispatches an unsubscription socket event
- * when no remaining elements watch a specific dataKey scope.
+ * Removes elements from local tracking maps when their bindings are unmounted.
  * 
  * @param {Element|Element[]} element - Element(s) being unmounted or cleaned up
  */
@@ -165,7 +161,6 @@ export async function remove(element) {
 
             form = form.elements;
             for (let formEl of form.keys()) {
-                removeSubscription(formEl);
                 let key = elements.get(formEl);
                 if (key) {
                     let keyEntry = keys.get(key);
@@ -188,7 +183,6 @@ export async function remove(element) {
             elements.delete(el);
             forms.delete(el);
         } else {
-            removeSubscription(el);
             let key = elements.get(el);
             if (key) {
                 if (el.getFilter) filter.filters.delete(el);
@@ -214,22 +208,6 @@ export async function remove(element) {
             }
         }
     }
-}
-
-function removeSubscription(element) {
-    const subscription = elementSubscriptions.get(element);
-    if (!subscription) return;
-
-    const subscriptionEntry = subscriptions.get(subscription);
-    if (subscriptionEntry) {
-        subscriptionEntry.elements.delete(element);
-        if (!subscriptionEntry.elements.size) {
-            unsubscribe(subscriptionEntry.subscription);
-            subscriptions.delete(subscription);
-        }
-    }
-
-    elementSubscriptions.delete(element);
 }
 
 /**

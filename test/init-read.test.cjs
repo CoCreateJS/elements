@@ -45,7 +45,7 @@ async function setup() {
     await module.link(load);
     await module.evaluate();
     return {
-        init: module.namespace.init, requests, errors, observers,
+        init: module.namespace.init, remove: module.namespace.remove, requests, errors, observers,
         flush() { const batch = [...jobs.values()]; jobs.clear(); for (const job of batch) job(); }
     };
 }
@@ -54,7 +54,7 @@ function element(id, attributes = {}) {
         tagName: 'DIV', data: { array: 'apis', object: id, key: 'name' },
         getAttribute: (key) => attributes[key] ?? null,
         hasAttribute: (key) => Object.hasOwn(attributes, key),
-        addEventListener() {}
+        addEventListener() {}, closest: () => null
     };
 }
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -142,4 +142,18 @@ test('changing read from false to true reads the current composed filter', async
 
     assert.equal(f.requests.length, 1);
     assert.equal(f.requests[0].filter.query.path, '/');
+});
+
+test('CRUD reads and element removal need no client subscription messages', async () => {
+    const f = await setup();
+    const el = element('111111111111111111111111');
+    await f.init(el);
+    f.flush();
+    assert.equal(f.requests.length, 1);
+    assert.equal(f.requests[0].method, 'object.read');
+    assert.equal('subscription' in f.requests[0], false);
+    assert.equal('subscriptionKeys' in f.requests[0], false);
+    await f.remove(el);
+    assert.equal(f.requests.length, 1);
+    assert.equal(el.hasRead, undefined);
 });

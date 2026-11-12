@@ -1,5 +1,6 @@
 import {
     dotNotationToObject,
+    createUpdate,
     queryData,
     searchData,
     sortData,
@@ -11,6 +12,19 @@ import { crudClient as CRUD } from '@cocreate/crud/client';
 import filter from "@cocreate/filter";
 import { elements, forms, keys } from "./mapRegistry.js";
 import { getDataElements, getDataObject } from "./getDataHandler.js";
+
+const isUpdateChanges = record => record && (Object.hasOwn(record, '$set') || Object.hasOwn(record, '$unset'));
+const recordChanges = record => ({ _id: record._id, ...(record.$set ? { $set: record.$set } : {}), ...(record.$unset ? { $unset: record.$unset } : {}) });
+const mergeRecord = (record, current) => isUpdateChanges(record)
+    ? createUpdate(structuredClone(current), recordChanges(record))
+    : dotNotationToObject(record, current);
+
+// A missing field in an update patch means untouched, rather than empty.
+function changedKey(record, key) {
+    const path = key.replace(/\[(\d+)\]/g, '.$1').replace(/\.\$length$/, '');
+    return [...Object.keys(record.$set ?? {}), ...Object.keys(record.$unset ?? {})]
+        .some(changed => changed === path || changed.startsWith(path + '.') || path.startsWith(changed + '.'));
+}
 
 export async function setDataType(element, data, action) {
     // TODO: if an array name is updated, the attibute array="" needs to be updated.
@@ -185,6 +199,24 @@ export async function setData(element, data) {
             }
 
             if (key && checkValue(key)) {
+                const patch = data.method === 'object.update'
+                    ? data[type].find(record => record._id === el.getAttribute('object')) ?? data[type][0]
+                    : undefined;
+                if (isUpdateChanges(patch) && (key === '{}' || !key.startsWith('$'))) {
+                    if (key !== '{}' && !changedKey(patch, key)) continue;
+                    if (isRead === 'false' || isCrdt === 'true' || isUpdate === 'false' || isListen === 'false') continue;
+                    const current = el.getValue ? await el.getValue() : undefined;
+                    let base = key === '{}' && current && typeof current === 'object' ? structuredClone(current) : {};
+                    const path = key.replace(/\.\$length$/, '');
+                    if (key !== '{}' && current !== undefined)
+                        createUpdate(base, { $set: { [path]: current } });
+                    base = mergeRecord(patch, base);
+                    if (base === false) continue;
+                    let value = key === '{}' ? base : getValueFromObject(base, path);
+                    if (key.endsWith('.$length')) value = value?.length ?? 0;
+                    await el.setValue(value === undefined ? '' : value);
+                    continue;
+                }
                 let value;
                 if (key.includes("$length")) {
                     value = CRUD.getValueFromObject(
@@ -455,7 +487,7 @@ async function checkFilters(element, data, type) {
                     localData = newData[i];
                     matched = true;
                 } else if (localData[primaryKey] && localData[primaryKey] === newData[i][primaryKey]) {
-                    localData = dotNotationToObject(newData[i], localData);
+                    localData = mergeRecord(newData[i], localData);
                     matched = true;
                 }
             }
@@ -463,11 +495,13 @@ async function checkFilters(element, data, type) {
             localData = newData;
             matched = true;
         } else if (localData[primaryKey] && localData[primaryKey] === newData[primaryKey]) {
-            localData = dotNotationToObject(newData, localData);
+            localData = mergeRecord(newData, localData);
             matched = true;
         }
 
         if (!matched) return;
+        if (Array.isArray(newData) ? newData.some(isUpdateChanges) : isUpdateChanges(newData))
+            data = { ...data, [type]: Array.isArray(newData) ? [localData] : localData };
         if (element.renderValue) element.renderValue(data);
         // render({ element, data, key: type });
         else if (data) element.setValue(localData);
@@ -481,6 +515,16 @@ function checkIndex(element, data, localData, newData, type, filter) {
     let index = localData.findIndex(
         (item) => item?.[primaryKey] === primaryValue
     );
+    if (isUpdateChanges(newData)) {
+        if (index === -1) {
+            // A partial record cannot establish whether an unseen item enters a query.
+            if (element.setFilter && filter) element.setFilter(filter);
+            return;
+        }
+        newData = mergeRecord(newData, localData[index]);
+        if (newData === false) return;
+        data = { ...data, [type]: [newData], filter: { ...data.filter } };
+    }
     const isMatch =
         (!filter?.query || queryData(newData, filter.query)) &&
         (!filter?.search || searchData(newData, filter.search));

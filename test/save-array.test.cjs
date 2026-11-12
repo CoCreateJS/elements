@@ -18,14 +18,15 @@ for (const value of [[{ name: 'image.svg' }], [{ name: 'a.svg' }, { name: 'b.svg
         const save = vm.runInNewContext(`(${saveSource})`, {
             elements: new Map([[element, 'files']]),
             keys: new Map([['files', { dataKey: { object: { type: 'object', array: 'files', object: '', key: '{}' } } }]]),
-            getSubscription: () => null,
-            deriveSubscriptionKeys: () => [],
-            CRUD: { send: async data => { sent = data; } }
+            CRUD: { send: async data => { sent = data; return data; } },
+            setDataType: async () => {}
         });
         await save(element);
         assert.equal(Array.isArray(sent.object), Array.isArray(value));
         assert.equal(JSON.stringify(sent.object), JSON.stringify(value));
         assert.equal(sent.method, 'object.create');
+        assert.equal('subscription' in sent, false);
+        assert.equal('subscriptionKeys' in sent, false);
         if (Array.isArray(value)) assert.notEqual(sent.object, value);
     });
 }

@@ -38,13 +38,13 @@ For a complete guide and working demo refer to the [documentation](https://CoCre
 
 * **Declarative Data Binding:** Point an element at a document field and it reads, renders, and persists that field without any application code.
 * **Automatic CRUD Resolution:** The operation is inferred from the attributes present, so the same markup creates a record when it has no id and updates it when it does.
-* **Realtime Two-Way Sync:** Elements subscribe to their own data scope and update instantly when the underlying record changes anywhere in the system.
+* **Realtime Two-Way Sync:** Elements update their bound values when CRUD changes arrive through server-side distribution.
 * **Batched Reads:** Elements sharing a scope are collected into a single query, so a document bound across twenty fields performs one read.
 * **Forms as Documents:** A form groups fields into one payload, propagates its scope to its children, and saves them as a single operation.
 * **Value Transformation Pipeline:** Type coercion, prefixes, suffixes, replacements, casing, and encoding are applied on the way in and out.
 * **Filter Integration:** Works with `@cocreate/filter` to drive queries, sorting, pagination, and infinite scroll from markup.
 * **Action Integration:** Registers `save`, `delete`, and `reset` so persistence composes into action chains.
-* **Automatic Binding:** Elements inserted later, including rendered templates, are initialized and subscribed automatically.
+* **Automatic Binding:** Elements inserted later, including rendered templates, are initialized automatically.
 
 ---
 
@@ -169,7 +169,7 @@ sent in one delete request.
 1. On load the module scans for elements declaring `storage`, `database`, `array`, or `render-json`.
 2. Each element's attributes are parsed into a normalized CRUD payload, and its **type** is inferred from which attributes are present.
 3. A **dataKey** is generated from the scope, and every element sharing that key is grouped together. Field-level `key` is deliberately excluded from document-scope keys so all fields of one document share a single scope.
-4. The scope is subscribed to over the socket so future changes are pushed to every bound element.
+4. DB-owned distribution records the workers and socket clients using the requested data.
 5. Reads are debounced and batched, so one query serves every element in the scope.
 6. The response is distributed to each element, which extracts its own field and renders it through the value pipeline.
 7. Editable elements listen for input. When `realtime` is enabled, changes persist automatically.
@@ -360,9 +360,9 @@ A filter element may target another element with `filter-query`, so an input els
 
 ## Realtime Synchronization
 
-Every scope subscribes over the socket on two channels: one for the specific document and one for the collection it belongs to. A change therefore reaches both the element bound to that record and any list rendering the collection.
+Elements sends ordinary CRUD requests. DB generates distribution references and records the originating worker and socket client. Later CRUD changes follow those references to the matching workers and clients, where Elements applies the values to its local bindings.
 
-Subscriptions are reference counted. When the last element bound to a scope is removed from the DOM, the module unsubscribes automatically, so rendered lists and modals do not leak channels.
+Individual reads use document references; list reads also register array scope so they can receive future records. Elements does not maintain subscription channels or send unsubscribe messages. Removing an element clears its local bindings. Distribution recipient cleanup is handled separately and remains a future step.
 
 ---
 
@@ -449,7 +449,7 @@ Upcoming enhancements include:
 * Optimistic write rollback on failure
 * Schema-aware value coercion
 * Development mode diagnostics for unbound and misconfigured scopes
-* Devtools inspection of an element's scope and subscriptions
+* Devtools inspection of an element's scope and distribution references
 
 If you are interested in the future direction of this project, please take a look at our open [issues](https://github.com/CoCreateJS/elements/issues) and [pull requests](https://github.com/CoCreateJS/elements/pulls). We would love to hear your feedback.
 
