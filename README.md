@@ -38,7 +38,7 @@ For a complete guide and working demo refer to the [documentation](https://CoCre
 
 * **Declarative Data Binding:** Point an element at a document field and it reads, renders, and persists that field without any application code.
 * **Automatic CRUD Resolution:** The operation is inferred from the attributes present, so the same markup creates a record when it has no id and updates it when it does.
-* **Realtime Two-Way Sync:** Elements update their bound values when CRUD changes arrive through server-side distribution.
+* **Realtime Two-Way Sync:** Elements update their bound values when CRUD changes arrive through server-side awareness routing.
 * **Batched Reads:** Elements sharing a scope are collected into a single query, so a document bound across twenty fields performs one read.
 * **Forms as Documents:** A form groups fields into one payload, propagates its scope to its children, and saves them as a single operation.
 * **Value Transformation Pipeline:** Type coercion, prefixes, suffixes, replacements, casing, and encoding are applied on the way in and out.
@@ -169,7 +169,7 @@ sent in one delete request.
 1. On load the module scans for elements declaring `storage`, `database`, `array`, or `render-json`.
 2. Each element's attributes are parsed into a normalized CRUD payload, and its **type** is inferred from which attributes are present.
 3. A **dataKey** is generated from the scope, and every element sharing that key is grouped together. Field-level `key` is deliberately excluded from document-scope keys so all fields of one document share a single scope.
-4. DB-owned distribution records the workers and socket clients using the requested data.
+4. CRUD responses include awareness references. Socket and Cluster track which clients, workers and peer servers have received data for those references.
 5. Reads are debounced and batched, so one query serves every element in the scope.
 6. The response is distributed to each element, which extracts its own field and renders it through the value pipeline.
 7. Editable elements listen for input. When `realtime` is enabled, changes persist automatically.
@@ -360,9 +360,9 @@ A filter element may target another element with `filter-query`, so an input els
 
 ## Realtime Synchronization
 
-Elements sends ordinary CRUD requests. DB generates distribution references and records the originating worker and socket client. Later CRUD changes follow those references to the matching workers and clients, where Elements applies the values to its local bindings.
+Elements sends ordinary CRUD requests. DB returns awareness references for the requested leaves and their relevant parent branches. Socket and Cluster maintain organization-scoped recipient maps; later CRUD changes use those references to reach interested clients, workers and peer servers, where Elements applies received values to its local bindings.
 
-Individual reads use document references; list reads also register array scope so they can receive future records. Elements does not maintain subscription channels or send unsubscribe messages. Removing an element clears its local bindings. Distribution recipient cleanup is handled separately and remains a future step.
+Individual reads use document references; filtered reads also include their resolved parent branch so matching future records can be routed. Elements does not maintain subscription channels or send unsubscribe messages. Removing an element clears its local bindings; transport layers remove recipient awareness when clients or connections disconnect.
 
 ---
 
@@ -449,7 +449,7 @@ Upcoming enhancements include:
 * Optimistic write rollback on failure
 * Schema-aware value coercion
 * Development mode diagnostics for unbound and misconfigured scopes
-* Devtools inspection of an element's scope and distribution references
+* Devtools inspection of an element's scope and awareness references
 
 If you are interested in the future direction of this project, please take a look at our open [issues](https://github.com/CoCreateJS/elements/issues) and [pull requests](https://github.com/CoCreateJS/elements/pulls). We would love to hear your feedback.
 
