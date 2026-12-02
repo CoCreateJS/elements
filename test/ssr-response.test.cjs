@@ -50,7 +50,7 @@ test('SSR app labels do not prevent later table columns from receiving shared da
     table.renderValue = async data => renders.push(data);
     const fields = [{ key: 'name', label: 'Name' }, { key: 'type', label: 'Type' }];
     await setData([label, table], {
-        method: 'object.read', array: 'apps',
+        method: 'db.object.read', array: 'apps',
         object: [{ _id: id, $storage: ['mongodb'], name: 'Cluster', fields }]
     });
     assert.equal(label.hasAttribute('rendered'), false);
@@ -69,9 +69,9 @@ test('filtered counts retain their value during writes and refresh each cluster 
         return el;
     });
     for (const el of counts) {
-        await setData(el, { method: 'object.read', array: 'servers', object: [{ _id: 'server' }] });
+        await setData(el, { method: 'db.object.read', array: 'servers', object: [{ _id: 'server' }] });
     }
-    for (const method of ['object.create', 'object.update', 'object.delete']) {
+    for (const method of ['db.object.create', 'db.object.update', 'db.object.delete']) {
         await setData(counts, { method, array: 'servers', object: [{ _id: 'server', $update: { cluster_id: 'cluster-b' } }] });
     }
     for (let i = 0; i < counts.length; i++) {
@@ -79,9 +79,9 @@ test('filtered counts retain their value during writes and refresh each cluster 
         assert.equal(counts[i].refreshes.length, 3);
         assert.equal(counts[i].refreshes[0].query.cluster_id, ['cluster-a', 'cluster-b'][i]);
     }
-    await setData(counts[0], { method: 'object.read', array: 'servers', object: [], error: [{ message: 'failed' }] });
+    await setData(counts[0], { method: 'db.object.read', array: 'servers', object: [], error: [{ message: 'failed' }] });
     assert.deepEqual(counts[0].values, [1]);
-    await setData(counts[0], { method: 'object.read', array: 'servers', object: [] });
+    await setData(counts[0], { method: 'db.object.read', array: 'servers', object: [] });
     assert.deepEqual(counts[0].values, [1, 0]);
 });
 
@@ -89,7 +89,7 @@ test('unmatched document updates do not write the empty object attribute into a 
     const setData = await loadSetData();
     const el = element({ array: 'servers', object: '', key: '$length' });
     el.getFilter = async () => ({});
-    await setData(el, { method: 'object.update', array: 'servers', object: [{ _id: 'other' }] });
+    await setData(el, { method: 'db.object.update', array: 'servers', object: [{ _id: 'other' }] });
     assert.deepEqual(el.values, []);
 });
 
@@ -100,7 +100,7 @@ test('read=false keeps a deferred value expression intact when a save response a
     el.setValue = value => { el.values.push(value); el.value = value; };
     el.value = expression;
     await setData(el, {
-        method: 'object.create', array: 'servers',
+        method: 'db.object.create', array: 'servers',
         object: [{ _id: 'server', cluster_id: '65f8cb447b39a3c1a8904e22' }]
     });
     assert.equal(el.value, expression);

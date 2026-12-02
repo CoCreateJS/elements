@@ -199,7 +199,7 @@ export async function setData(element, data) {
             }
 
             if (key && checkValue(key)) {
-                const patch = data.method === 'object.update'
+                const patch = data.method === 'db.object.update'
                     ? data[type].find(record => record._id === el.getAttribute('object')) ?? data[type][0]
                     : undefined;
                 if (isUpdateChanges(patch) && (key === '{}' || !key.startsWith('$'))) {
@@ -258,7 +258,7 @@ export async function setData(element, data) {
                 )
                     continue;
 
-                // TODO: object.update data returned from server will not include $operator
+                // TODO: db.object.update data returned from server will not include $operator
                 el.setValue(value);
             }
         }

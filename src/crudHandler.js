@@ -172,9 +172,9 @@ export async function save(element, action) {
             }
 
             if (!data[i].object || !hasId) {
-                data[i].method = "object.create";
+                data[i].method = "db.object.create";
             } else {
-                data[i].method = "object.update";
+                data[i].method = "db.object.update";
                 if (upsert) data[i].upsert = true;
             }
         }

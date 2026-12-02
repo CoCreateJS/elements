@@ -24,7 +24,7 @@ for (const value of [[{ name: 'image.svg' }], [{ name: 'a.svg' }, { name: 'b.svg
         await save(element);
         assert.equal(Array.isArray(sent.object), Array.isArray(value));
         assert.equal(JSON.stringify(sent.object), JSON.stringify(value));
-        assert.equal(sent.method, 'object.create');
+        assert.equal(sent.method, 'db.object.create');
         assert.equal('subscription' in sent, false);
         assert.equal('subscriptionKeys' in sent, false);
         if (Array.isArray(value)) assert.notEqual(sent.object, value);

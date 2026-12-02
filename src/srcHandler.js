@@ -237,7 +237,7 @@ async function getSegment(sourceBuffer, segment) {
     let segments = [];
     let data;
     if (segment.array && segment.object) {
-        data = { method: "object.read", ...segment };
+        data = { method: "db.object.read", ...segment };
         data = await crud.send(data);
         if (segment.key) {
             if (Array.isArray(data.object[0][key]))

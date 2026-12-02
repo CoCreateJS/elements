@@ -231,7 +231,7 @@ function formatPayload(payload, value, element) {
                 } else payload.object[payload.key] = value;
             }
             if (payload.isUpsert && payload.filter)
-                payload.method = "object.update";
+                payload.method = "db.object.update";
         } else payload[payload.type] = value;
     } else if (payload[payload.type] && payload.key) {
         const attributes = element.attributes;
@@ -360,7 +360,7 @@ export async function getData(form) {
 
             // A form can expose multiple file sources (for example, device and
             // camera) while only one source has a pending selection. An unused
-            // file input must not produce an empty object.create operation.
+            // file input must not produce an empty db.object.create operation.
             if (
                 element.matches('input[type="file"]') &&
                 Array.isArray(value) &&

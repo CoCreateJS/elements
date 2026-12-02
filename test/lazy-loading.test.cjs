@@ -106,7 +106,7 @@ for (const [tag, attrs, expected] of [
     ['div', { 'render-json': 'true' }, './dataHandler.js'],
     ['iframe', {}, './iframeHandler.js'],
     ['input', { 'value-query': '.source' }, './valueQuery.js'],
-    ['div', { 'socket-on': 'object.read' }, './socketHandler.js'],
+    ['div', { 'socket-on': 'db.object.read' }, './socketHandler.js'],
     ['button', { actions: 'send' }, './socketHandler.js'],
     ['button', { actions: 'save' }, './dataHandler.js'],
     ['button', { actions: 'delete' }, './dataHandler.js'],

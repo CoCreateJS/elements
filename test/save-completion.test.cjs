@@ -19,7 +19,7 @@ test('save waits for the response to be applied before its caller continues', as
     };
     const save = vm.runInNewContext(`(${saveCode})`, {
         CRUD: { send: async () => ({
-            type: 'object', method: 'object.create', array: 'clusters',
+            type: 'object', method: 'db.object.create', array: 'clusters',
             object: [{ _id: '65f8cb447b39a3c1a8904e22' }]
         }) },
         setDataType: async () => { await gate; applied = true; }
