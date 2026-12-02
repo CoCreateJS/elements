@@ -219,7 +219,7 @@ Any of these may hold a comma separated list to target several scopes at once.
 | `object` | Document id. Empty creates a new document, `ObjectId()` generates one, `pending` marks a create in flight |
 | `key` | Field path within the document |
 | `updateName` | Rename target when updating a named scope |
-| `organization_id` | Tenant identifier |
+| `organizationId` | Tenant identifier |
 | `host` | Host context |
 | `apikey` | API key used for the operation |
 | `room` | Realtime room scope |
@@ -308,7 +308,7 @@ Values are transformed on the way in and out by `@cocreate/element-prototype`. T
 
 ### Scope Inheritance
 
-A form propagates `organization_id`, `host`, `storage`, `database`, `array`, `index`, `object`, and `key` to descendant elements that participate in binding. Add `form-attributes="false"` to an element that must keep its own scope.
+A form propagates `organizationId`, `host`, `storage`, `database`, `array`, `index`, `object`, and `key` to descendant elements that participate in binding. Add `form-attributes="false"` to an element that must keep its own scope.
 
 ### Generated Ids
 
@@ -330,7 +330,7 @@ The `reset` attribute controls what a reset preserves.
 | `false` | preserved | preserved |
 
 ```html
-<input key="organization_id" value="$organization_id" reset="false" hidden />
+<input key="organizationId" value="$organizationId" reset="false" hidden />
 ```
 
 ---

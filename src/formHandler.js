@@ -93,7 +93,7 @@ function runObjectId(form) {
 }
 
 const formAttributes = [
-    "organization_id",
+    "organizationId",
     "host",
     "storage",
     "database",
@@ -251,7 +251,7 @@ Observer.init({
     name: "CoCreateForm",
     types: ["attributes"],
     attributeFilter: getAttributeNames([
-        "organization_id",
+        "organizationId",
         "host",
         "storage",
         "database",

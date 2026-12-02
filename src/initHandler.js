@@ -264,7 +264,7 @@ Observer.init({
     name: "CoCreateElementsAttributes",
     types: ["attributes"],
     attributeFilter: [
-        "organization_id",
+        "organizationId",
         "host",
         "namespace",
         "room",
