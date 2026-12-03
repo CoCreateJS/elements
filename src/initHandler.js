@@ -219,7 +219,7 @@ export function initSocket() {
 
     for (let i = 0; i < type.length; i++) {
         for (let j = 0; j < method.length; j++) {
-            const action = type[i] + "." + method[j];
+            const action = "db." + type[i] + "." + method[j];
 
             CRUD.listen(action, function (data) {
                 if (
