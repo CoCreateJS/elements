@@ -32,7 +32,7 @@ function input(key, value, id = 'id') {
     return { values: [], getAttribute: name => attrs[name] ?? null, hasAttribute: name => name in attrs,
         getValue: async () => value, setValue(next) { this.values.push(next); } };
 }
-const packet = object => ({ method: 'db.object.update', array: 'items', object: [{ _id: 'id', ...object }] });
+const packet = object => ({ execute: 'db.object.update', array: 'items', object: [{ _id: 'id', ...object }] });
 
 test('changed fields update inputs while unrelated local edits remain untouched', async () => {
     const setData = await load();
@@ -77,7 +77,7 @@ test('filtered rendered rows merge patches before evaluating unchanged query fie
 test('multi-object updates select the matching input document', async () => {
     const setData = await load();
     const target = input('name', 'old', 'second');
-    await setData(target, { method: 'db.object.update', object: [
+    await setData(target, { execute: 'db.object.update', object: [
         { _id: 'first', $set: { name: 'first' } }, { _id: 'second', $set: { name: 'second' } }
     ] });
     assert.deepEqual(target.values, ['second']);

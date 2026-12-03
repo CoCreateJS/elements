@@ -81,7 +81,7 @@ export async function read(element, data, dataKey) {
             }
         }
 
-        data.method = data.type + ".read";
+        data.execute = "db." + data.type + ".read";
 
         CRUD.send(data).then(async (responseData) => {
             if (responseData) {
@@ -172,9 +172,9 @@ export async function save(element, action) {
             }
 
             if (!data[i].object || !hasId) {
-                data[i].method = "db.object.create";
+                data[i].execute = "db.object.create";
             } else {
-                data[i].method = "db.object.update";
+                data[i].execute = "db.object.update";
                 if (upsert) data[i].upsert = true;
             }
         }
@@ -184,11 +184,11 @@ export async function save(element, action) {
             delete data[i].isUpsert;
         }
 
-        if (data[i].method && data[i].method.endsWith(".create")) {
+        if (data[i].execute && data[i].execute.endsWith(".create")) {
             element.setAttribute(data[i].type, "pending");
         } else if (
-            data[i].method &&
-            data[i].method.endsWith(".update") &&
+            data[i].execute &&
+            data[i].execute.endsWith(".update") &&
             data[i].type == "object" &&
             typeof value == "string" &&
             window.CoCreate?.crdt
@@ -216,7 +216,7 @@ export async function save(element, action) {
 
         if (
             data[i] &&
-            (data[i].method.endsWith(".create") || data[i].method.endsWith(".update"))
+            (data[i].execute.endsWith(".create") || data[i].execute.endsWith(".update"))
         ) {
             await setDataType(element, data[i], action);
         } else if (data[i]) {
@@ -306,7 +306,7 @@ Actions.init([
             for (let i = 0; i < elements.length; i++) {
                 const data = getDataObject(elements[i]);
                 if (!data) continue;
-                data.method = data.type + ".delete";
+                data.execute = "db." + data.type + ".delete";
 
                 if (
                     data.type === "object" &&

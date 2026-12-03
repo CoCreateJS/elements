@@ -142,8 +142,8 @@ export async function setData(element, data) {
         element = [element];
 
     let type = data.type;
-    if (!type && data.method) {
-        type = data.method.split(".")[0];
+    if (!type && data.execute) {
+        type = data.execute.split(".")[1];
     } else if (type == "key") type = "object";
 
     if (data.filter && data.filter.query) {
@@ -158,7 +158,7 @@ export async function setData(element, data) {
             continue;
         }
         if (
-            data.method?.endsWith(".delete") &&
+            data.execute?.endsWith(".delete") &&
             !(el.getFilter || el.renderValue)
         )
             continue;
@@ -199,7 +199,7 @@ export async function setData(element, data) {
             }
 
             if (key && checkValue(key)) {
-                const patch = data.method === 'db.object.update'
+                const patch = data.execute === 'db.object.update'
                     ? data[type].find(record => record._id === el.getAttribute('object')) ?? data[type][0]
                     : undefined;
                 if (isUpdateChanges(patch) && (key === '{}' || !key.startsWith('$'))) {
@@ -254,7 +254,7 @@ export async function setData(element, data) {
                 if (isRead === "false" || isCrdt === "true") continue;
                 if (
                     isUpdate === "false" ||
-                    (isListen === "false" && !data.method.endsWith(".read"))
+                    (isListen === "false" && !data.execute.endsWith(".read"))
                 )
                     continue;
 
@@ -268,8 +268,8 @@ export async function setData(element, data) {
 async function filterData(element, data, type, key) {
     if (key === "$length" && (data.error || !Array.isArray(data[type]))) return;
     if (
-        data.method &&
-        !data.method.endsWith(".read") &&
+        data.execute &&
+        !data.execute.endsWith(".read") &&
         (element.getFilter || element.renderValue)
     ) {
         // A write payload is a document delta, not the result of this count's
@@ -344,15 +344,15 @@ async function filterData(element, data, type, key) {
         element.setValue(value);
     } else if (
         element.renderValue &&
-        data.method &&
-        data.method.endsWith(".read") &&
+        data.execute &&
+        data.execute.endsWith(".read") &&
         data.filter &&
         (data.filter.overwrite || !isRendered)
     ) {
         await element.renderValue(data);
     } else if (
         (data.filter && data.filter.loadMore) ||
-        (data.method && data.method.endsWith(".read") && isRendered)
+        (data.execute && data.execute.endsWith(".read") && isRendered)
     ) {
         await loadMore(element, data, type);
     } else if (element.renderValue) {
@@ -467,7 +467,7 @@ async function checkFilters(element, data, type) {
             checkIndex(element, data, localData, newData, type, filter);
         }
     } else {
-        if (data.method?.endsWith(".delete")) return;
+        if (data.execute?.endsWith(".delete")) return;
 
         let matched = false;
         let primaryKey;
@@ -531,12 +531,12 @@ function checkIndex(element, data, localData, newData, type, filter) {
 
     if (!data.filter) data.filter = {};
 
-    if (data.method.endsWith(".delete") || !isMatch) {
+    if (data.execute.endsWith(".delete") || !isMatch) {
         if (index === -1) return;
         data.filter.remove = true;
         localData.splice(index, 1);
     } else {
-        if (data.method.endsWith(".create")) {
+        if (data.execute.endsWith(".create")) {
             if (index === -1) {
                 data.filter.create = true;
                 index = localData.length;

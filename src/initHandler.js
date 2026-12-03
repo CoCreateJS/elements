@@ -226,7 +226,7 @@ export function initSocket() {
                     data.key &&
                     !data.updateDB &&
                     data.status === "received" &&
-                    !data.method.includes(".delete") &&
+                    !data.execute.includes(".delete") &&
                     CRUD.socket.frameId === data.frameId
                 )
                     return;

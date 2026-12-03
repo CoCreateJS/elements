@@ -150,7 +150,7 @@ test('CRUD reads and element removal need no client subscription messages', asyn
     await f.init(el);
     f.flush();
     assert.equal(f.requests.length, 1);
-    assert.equal(f.requests[0].method, 'db.object.read');
+    assert.equal(f.requests[0].execute, 'db.object.read');
     assert.equal('subscription' in f.requests[0], false);
     assert.equal('subscriptionKeys' in f.requests[0], false);
     await f.remove(el);

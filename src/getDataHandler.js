@@ -80,7 +80,7 @@ export function getDataKey(data) {
         "host",
         "organizationId",
         "apikey",
-        "method",
+        "execute",
         "type",
         "storage",
         "database",
@@ -217,7 +217,7 @@ export function getDataKeys(data) {
  */
 function formatPayload(payload, value, element) {
     if (!payload[payload.type] && payload.key) {
-        payload.method = payload.type + ".create";
+        payload.execute = "db." + payload.type + ".create";
         if (payload.type === "object") {
             if (!payload.object) payload.object = {};
             else if (typeof payload.object === "string")
@@ -231,7 +231,7 @@ function formatPayload(payload, value, element) {
                 } else payload.object[payload.key] = value;
             }
             if (payload.isUpsert && payload.filter)
-                payload.method = "db.object.update";
+                payload.execute = "db.object.update";
         } else payload[payload.type] = value;
     } else if (payload[payload.type] && payload.key) {
         const attributes = element.attributes;
@@ -267,7 +267,7 @@ function formatPayload(payload, value, element) {
                         payload[payload.type][0][payload.key] = value;
                     }
                     if (!payload[payload.type][0]?._id) {
-                        payload.method = payload.type + ".create";
+                        payload.execute = "db." + payload.type + ".create";
                     }
                 }
             } else if (typeof payload[payload.type] === "object") {
@@ -276,7 +276,7 @@ function formatPayload(payload, value, element) {
                 } else {
                     payload[payload.type][payload.key] = value;
                     if (!payload[payload.type]._id) {
-                        payload.method = payload.type + ".create";
+                        payload.execute = "db." + payload.type + ".create";
                     }
                 }
             }
@@ -288,11 +288,11 @@ function formatPayload(payload, value, element) {
             if (!payload.key) return false;
             delete payload.isUpdate;
             payload.updateKey = { [payload.key]: value };
-            payload.method = payload.type + ".update";
+            payload.execute = "db." + payload.type + ".update";
         } else if (payload.isDelete || payload.isDelete === "") {
             delete payload.isDelete;
             if (payload.type === "object" && payload.key) {
-                payload.method = payload.type + ".update";
+                payload.execute = "db." + payload.type + ".update";
                 if (typeof payload[payload.type] === "string") {
                     payload[payload.type] = {
                         _id: payload[payload.type],
@@ -302,7 +302,7 @@ function formatPayload(payload, value, element) {
                     payload[payload.type][payload.key] = undefined;
                 }
             } else {
-                payload.method = payload.type + ".delete";
+                payload.execute = "db." + payload.type + ".delete";
             }
         }
     }

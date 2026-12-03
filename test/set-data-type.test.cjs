@@ -106,7 +106,7 @@ test('saved is dispatched only after response fields following async work are up
     const id = '65f8cb447b39a3c1a8904e22';
     const savedIds = [];
     const completion = setDataType(form, {
-        type: 'object', method: 'db.object.create', array: 'clusters',
+        type: 'object', execute: 'db.object.create', array: 'clusters',
         object: [{ _id: id, $array: 'clusters' }]
     }, { element: { dispatchEvent: () => savedIds.push(idValue) } });
     await new Promise(resolve => setImmediate(resolve));

@@ -74,9 +74,9 @@ async function send({ element, form, continue: next, abort }) {
     try {
         const data = await getData({ element, form, scope });
         const request = { ...data };
-        if (method) request.method = method;
+        if (method) request.execute = method;
         if (!request.uuid) request.uuid = uuid();
-        const isAIChat = request.method === "ai.chat";
+        const isAIChat = request.execute === "ai.chat";
         if (isAIChat) {
             console.info("CoCreate AI socket request", {
                 uuid: request.uuid,
