@@ -1,3 +1,24 @@
+# [3.0.0](https://github.com/CoCreateJS/elements/compare/v2.0.2...v3.0.0) (2026-12-04)
+
+
+* feat!: use camelCase identity fields ([ab128d0](https://github.com/CoCreateJS/elements/commit/ab128d015a4d6ca2fc485e71b118a0f8c2b8345f))
+
+
+### Bug Fixes
+
+* align CRUD methods with DB namespace ([50b74a6](https://github.com/CoCreateJS/elements/commit/50b74a6693f8482f6adfec726779ea74269dad75))
+* standardize execute database payloads ([1ccca07](https://github.com/CoCreateJS/elements/commit/1ccca073b0ada3e69391bfc8bc8b37f7d89ddc6d))
+
+
+### Features
+
+* use distributed CRUD updates for element bindings ([8fca08e](https://github.com/CoCreateJS/elements/commit/8fca08e565846a016e2d37fd2880058da5339299))
+
+
+### BREAKING CHANGES
+
+* Replace organization_id and user_id contracts with organizationId and userId.
+
 ## [2.0.2](https://github.com/CoCreateJS/elements/compare/v2.0.1...v2.0.2) (2026-11-07)
 
 
