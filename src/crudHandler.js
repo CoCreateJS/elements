@@ -4,7 +4,6 @@ import {
     checkValue
 } from "@cocreate/utils";
 import Actions from "@cocreate/actions";
-import { crudClient as CRUD } from '@cocreate/crud/client';
 
 import { elements, keys, debounce } from "./mapRegistry.js";
 import { getDataObject } from "./getDataHandler.js";
@@ -83,7 +82,7 @@ export async function read(element, data, dataKey) {
 
         data.execute = "db." + data.type + ".read";
 
-        CRUD.send(data).then(async (responseData) => {
+        window.CoCreate.db.execute(data).then(async (responseData) => {
             if (responseData) {
                 await setData(els, responseData);
             }
@@ -203,7 +202,7 @@ export async function save(element, action) {
             });
         }
 
-        data[i] = await CRUD.send(data[i]);
+        data[i] = await window.CoCreate.db.execute(data[i]);
         const errors = data[i]?.error;
         if (!data[i] || (Array.isArray(errors) ? errors.length > 0 : !!errors)) {
             const message = Array.isArray(errors)
@@ -352,7 +351,7 @@ Actions.init([
                     if (!data.object.length) continue;
                 }
 
-                let response = await CRUD.send(data);
+                let response = await window.CoCreate.db.execute(data);
                 action.element.dispatchEvent(
                     new CustomEvent("deleted", {
                         detail: response

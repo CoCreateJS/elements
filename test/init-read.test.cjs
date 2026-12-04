@@ -10,6 +10,7 @@ async function setup() {
     const context = vm.createContext({
         console: { error: (...args) => errors.push(args), log() {} },
         document: { querySelectorAll: () => [] },
+        window: { CoCreate: { db: { execute: async data => { requests.push(data); } }, socket: { listen() {} } } },
         localStorage: { getItem: () => null },
         HTMLCollection: class {}, NodeList: class {},
         setTimeout: (callback) => { jobs.set(++timerId, callback); return timerId; },
@@ -19,7 +20,6 @@ async function setup() {
         '@cocreate/observer': { default: { init(options) { observers.push(options); } } },
         '@cocreate/actions': { default: { init() {} } },
         '@cocreate/socket': { SocketClient: { send() {} } },
-        '@cocreate/crud/client': { crudClient: { listen() {}, send: async (data) => { requests.push(data); } } },
         '@cocreate/filter': { default: { init: async (element) => { if (element.ready) await element.ready; } } },
         '@cocreate/utils': {
             getAttributes: (element) => ({ ...element.data }),

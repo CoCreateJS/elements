@@ -8,7 +8,6 @@ import {
     checkValue,
     getValueFromObject
 } from "@cocreate/utils";
-import { crudClient as CRUD } from '@cocreate/crud/client';
 import filter from "@cocreate/filter";
 import { elements, forms, keys } from "./mapRegistry.js";
 import { getDataElements, getDataObject } from "./getDataHandler.js";
@@ -219,7 +218,7 @@ export async function setData(element, data) {
                 }
                 let value;
                 if (key.includes("$length")) {
-                    value = CRUD.getValueFromObject(
+                    value = getValueFromObject(
                         data[type][0],
                         key.replace(/\.\$length$/, "")
                     );
@@ -233,11 +232,11 @@ export async function setData(element, data) {
                     } else if (key === "$data") {
                         value = data;
                     } else if (key && key.startsWith("$data")) {
-                        value = CRUD.getValueFromObject(data, key.slice(1));
+                        value = getValueFromObject(data, key.slice(1));
                     } else if (key === `$${type}`) {
                         value = data[type];
                     } else if (key && key.startsWith(`$${type}`)) {
-                        value = CRUD.getValueFromObject(data, key.slice(1));
+                        value = getValueFromObject(data, key.slice(1));
                     } else if (key === "{}") {
                         value = data[type][0];
                         if (reference === "false") {
@@ -246,7 +245,7 @@ export async function setData(element, data) {
                             delete data[type][0].$array;
                         }
                     } else {
-                        value = CRUD.getValueFromObject(data[type][0], key);
+                        value = getValueFromObject(data[type][0], key);
                     }
                 }
 
@@ -362,7 +361,7 @@ async function filterData(element, data, type, key) {
     } else if (key === "$length") {
         element.setValue(data[type].length);
     } else if (key && key.includes("$length")) {
-        let value = CRUD.getValueFromObject(
+        let value = getValueFromObject(
             data[type][0],
             key.replace(/\.\$length$/, "")
         );
@@ -370,11 +369,11 @@ async function filterData(element, data, type, key) {
     } else if (key === "$data") {
         value = data;
     } else if (key && key.startsWith("$data")) {
-        value = CRUD.getValueFromObject(data, key.slice(1));
+        value = getValueFromObject(data, key.slice(1));
     } else if (key === `$${type}`) {
         value = data[type];
     } else if (key && key.startsWith(`$${type}`)) {
-        value = CRUD.getValueFromObject(data, key.slice(1));
+        value = getValueFromObject(data, key.slice(1));
     } else if (key === "{}") {
         value = data[type][0];
     } else if (data) element.setValue(data);

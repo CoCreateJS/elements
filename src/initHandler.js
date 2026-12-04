@@ -1,5 +1,4 @@
 import Observer from "@cocreate/observer";
-import { crudClient as CRUD } from '@cocreate/crud/client';
 import filter from "@cocreate/filter";
 
 import { getAttributes } from "@cocreate/utils";
@@ -213,7 +212,14 @@ export async function remove(element) {
 /**
  * Initializes global CRUD socket response listeners.
  */
+let listening = false;
 export function initSocket() {
+    if (listening) return;
+    if (!window.CoCreate?.socket) {
+        document.addEventListener("socketLoaded", initSocket, { once: true });
+        return;
+    }
+    listening = true;
     const type = ["storage", "database", "array", "index", "object"];
     const method = ["create", "update", "delete"];
 
@@ -221,13 +227,13 @@ export function initSocket() {
         for (let j = 0; j < method.length; j++) {
             const action = "db." + type[i] + "." + method[j];
 
-            CRUD.listen(action, function (data) {
+            window.CoCreate.socket.listen(action, function (data) {
                 if (
                     data.key &&
                     !data.updateDB &&
                     data.status === "received" &&
                     !data.execute.includes(".delete") &&
-                    CRUD.socket.frameId === data.frameId
+                    window.CoCreate.socket.frameId === data.frameId
                 )
                     return;
                 if (data.rendered) return;

@@ -16,7 +16,6 @@ async function load() {
             dotNotationToObject: (value, current) => Object.assign(current || {}, value),
             searchData: () => true, sortData: value => value, checkValue: () => true,
             getAttributes: el => ({ key: el.getAttribute('key') }) },
-        '@cocreate/crud/client': { crudClient: { getValueFromObject } },
         '@cocreate/filter': { default: { filters: new Map() } },
         './mapRegistry.js': { elements: new WeakMap(), forms: new WeakMap(), keys: new Map() },
         './getDataHandler.js': { getDataElements: () => [], getDataObject: () => undefined }

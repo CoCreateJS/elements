@@ -238,7 +238,7 @@ async function getSegment(sourceBuffer, segment) {
     let data;
     if (segment.array && segment.object) {
         data = { execute: "db.object.read", ...segment };
-        data = await crud.send(data);
+        data = await window.CoCreate.db.execute(data);
         if (segment.key) {
             if (Array.isArray(data.object[0][key]))
                 segments.push(...data.object[0][key]);
