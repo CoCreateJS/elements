@@ -38,7 +38,6 @@ import { elements, forms, keys, debounce } from "./mapRegistry.js"
 
 let hrefHandlerLoading;
 let dataHandlerLoading;
-let srcHandlerLoading;
 let socketHandlerLoading;
 let formHandlerLoading;
 let iframeHandlerLoading;
@@ -54,7 +53,6 @@ if (document.clickedElement === undefined) {
 
 const hrefSelector = "[href], [target]";
 const dataSelector = "[storage], [database], [array], [render-json]";
-const srcSelector = "img, [src], [source], [stream]";
 
 function loadHrefHandler() {
     if (!hrefHandlerLoading) {
@@ -82,16 +80,6 @@ function initializeDataHandler() {
     loadDataHandler().catch(error => console.error("CoCreate: unable to load data handler.", error));
 }
 
-function loadSrcHandler() {
-    if (!srcHandlerLoading) {
-        srcHandlerLoading = import(/* webpackChunkName: "elements-src-handler" */ "./srcHandler.js")
-            .catch(error => {
-                srcHandlerLoading = undefined;
-                throw error;
-            });
-    }
-    srcHandlerLoading.catch(error => console.error("CoCreate: unable to load source handler.", error));
-}
 
 function loadIframeHandler() {
     if (!iframeHandlerLoading) {
@@ -181,19 +169,6 @@ Observer.init([
         callback: initializeDataHandler
     },
     {
-        name: "CoCreateElementsSrcLoaderAddedNodes",
-        types: ["addedNodes"],
-        selector: srcSelector,
-        callback: loadSrcHandler
-    },
-    {
-        name: "CoCreateElementsSrcLoaderAttributes",
-        types: ["attributes"],
-        attributeFilter: ["src", "source", "stream"],
-        selector: srcSelector,
-        callback: loadSrcHandler
-    },
-    {
         name: "CoCreateElementsActionLoaderAddedNodes",
         types: ["addedNodes"],
         selector: "[actions]",
@@ -259,7 +234,6 @@ function loadActionHandler(element) {
 document.querySelectorAll("[actions]").forEach(loadActionHandler);
 if (document.querySelector(hrefSelector)) loadHrefHandler();
 if (document.querySelector(dataSelector)) initializeDataHandler();
-if (document.querySelector(srcSelector)) loadSrcHandler();
 document.querySelectorAll(socketSelectors).forEach(loadSocketHandler);
 if (document.querySelector(formSelector)) initializeFormHandler();
 if (document.querySelector("iframe")) loadIframeHandler();

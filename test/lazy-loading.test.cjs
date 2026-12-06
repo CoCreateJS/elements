@@ -23,6 +23,7 @@ async function setup(nodes = [], failures = new Set()) {
     const imports = [], observers = [], calls = [], errors = [];
     const context = vm.createContext({
         console: { error: (...args) => errors.push(args) },
+        window: {},
         localStorage: { getItem: () => 'production' },
         document: {
             addEventListener() {},
@@ -34,7 +35,8 @@ async function setup(nodes = [], failures = new Set()) {
         '@cocreate/observer': { default: { init: configs => observers.push(...configs) } },
         '@cocreate/utils': {
             getAttributes: node => ({ ...node.attributes }),
-            checkValue: () => true
+            checkValue: () => true,
+            setAttributeNames: () => {}
         }
     };
     const modules = new Map();
@@ -95,9 +97,6 @@ test('an empty document loads no feature runtime and retains synchronous metadat
 });
 
 for (const [tag, attrs, expected] of [
-    ['div', { src: '/partial.html' }, './srcHandler.js'],
-    ['div', { source: '/partial.html' }, './srcHandler.js'],
-    ['div', { stream: '/stream' }, './srcHandler.js'],
     ['form', {}, './formHandler.js'],
     ['fieldset', {}, './formHandler.js'],
     ['a', { href: '/next' }, './hrefHandler.js'],
@@ -135,7 +134,7 @@ test('added elements and attribute changes load each feature once', async () => 
     f.mutate(data, 'attributes', 'array');
     f.mutate(data, 'addedNodes');
     await f.flush();
-    assert.deepEqual(f.imports, ['./srcHandler.js', './dataHandler.js']);
+    assert.deepEqual(f.imports, ['./dataHandler.js']);
 });
 
 test('programmatic APIs await and share the data runtime', async () => {
@@ -157,12 +156,12 @@ test('adding href to an existing element loads its handler once', async () => {
     assert.deepEqual(f.imports, ['./hrefHandler.js']);
 });
 
-test('failed feature imports can be retried by a subsequent mutation', async () => {
+test('source attributes are handled by the independent Fetch module', async () => {
     const node = element('div', { src: '/partial.html' });
     const f = await setup([node], new Set(['./srcHandler.js']));
-    assert.equal(f.errors.length, 1);
+    assert.deepEqual(f.imports, []);
     f.mutate(node, 'attributes', 'src');
     await f.flush();
-    assert.deepEqual(f.imports, ['./srcHandler.js', './srcHandler.js']);
-    assert.equal(f.errors.length, 1);
+    assert.deepEqual(f.imports, []);
+    assert.equal(f.errors.length, 0);
 });
