@@ -156,6 +156,15 @@ export async function setData(element, data) {
             el.removeAttribute("rendered");
             continue;
         }
+
+        // Render installs renderValue on render-query sources. Elements sends
+        // the complete CRUD read payload through that source API.
+        if (el.hasAttribute("render-query")) {
+            if (data.execute?.endsWith(".read") && typeof el.renderValue === "function")
+                await el.renderValue(data);
+            continue;
+        }
+
         if (
             data.execute?.endsWith(".delete") &&
             !(el.getFilter || el.renderValue)

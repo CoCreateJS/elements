@@ -40,22 +40,40 @@ function element(attributes) {
     };
 }
 
-test('SSR app labels do not prevent later table columns from receiving shared data', async () => {
-    const setData = await loadSetData();
+test('SSR app labels do not prevent later render-query templates from receiving shared data', async () => {
     const id = '28b6ddbe8b35de252ecd79e1';
     const label = element({ array: 'apps', object: id, key: 'name', rendered: 'true' });
     const table = element({ array: 'apps', object: id, key: 'fields', 'render-query': "[template='column'][]" });
     const renders = [];
     table.renderValue = async data => renders.push(data);
+    const setData = await loadSetData();
     const fields = [{ key: 'name', label: 'Name' }, { key: 'type', label: 'Type' }];
-    await setData([label, table], {
+    const payload = {
         execute: 'db.object.read', array: 'apps',
         object: [{ _id: id, $storage: ['mongodb'], name: 'Cluster', fields }]
-    });
+    };
+    await setData([label, table], payload);
     assert.equal(label.hasAttribute('rendered'), false);
     assert.deepEqual(label.values, []);
     assert.equal(renders.length, 1);
-    assert.deepEqual(Array.from(renders[0].fields), fields);
+    assert.deepEqual(renders[0], payload);
+});
+
+test('render-query forwards the complete CRUD read payload to its template', async () => {
+    const rendered = [];
+    const source = element({ array: 'apps', object: '', 'render-query': 'template' });
+    source.renderValue = async data => rendered.push(data);
+    const setData = await loadSetData();
+    const payload = {
+        execute: 'db.object.read',
+        array: 'apps',
+        object: [{ _id: 'app-id', name: 'Cluster' }]
+    };
+
+    await setData(source, payload);
+
+    assert.deepEqual(rendered, [payload]);
+    assert.deepEqual(source.values, []);
 });
 
 test('filtered counts retain their value during writes and refresh each cluster independently', async () => {
