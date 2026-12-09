@@ -127,33 +127,51 @@ async function setRenderData(source, data, type) {
             if (ids.has(id) && !matches.has(id)) collection.splice(index, 1);
         }
 
-        // Process matching changes in query order. Unaffected records retain
-        // their references and relative order, including previously loaded pages.
-        for (let index = 0; index < results.length; index++) {
+        // Work backwards so matching successors are already positioned.
+        // Unaffected records remain in the collection and retain their order.
+        for (let index = results.length - 1; index >= 0; index--) {
             const record = results[index];
             const id = record?.[primaryKey];
             if (!ids.has(id)) continue;
 
             const current = collection.findIndex(item => item?.[primaryKey] === id);
-            if (current !== -1) collection.splice(current, 1);
-
-            // Prefer a neighboring query record already in the active view.
-            // This also handles a query whose index is relative to a page.
-            let position = -1;
-            for (let next = index + 1; next < results.length; next++) {
-                position = collection.findIndex(item => item?.[primaryKey] === results[next]?.[primaryKey]);
-                if (position !== -1) break;
-            }
-            if (position === -1) {
-                for (let previous = index - 1; previous >= 0; previous--) {
-                    const neighbor = collection.findIndex(item => item?.[primaryKey] === results[previous]?.[primaryKey]);
-                    if (neighbor !== -1) {
-                        position = neighbor + 1;
-                        break;
-                    }
+            const item = current === -1 ? structuredClone(record) : collection[current];
+            if (current !== -1) {
+                for (const key of Object.keys(item)) {
+                    if (!Object.hasOwn(record, key)) delete item[key];
+                }
+                for (const key of Object.keys(record)) {
+                    if (!Object.is(item[key], record[key]))
+                        item[key] = structuredClone(record[key]);
                 }
             }
-            collection.splice(position === -1 ? Math.min(index, collection.length) : position, 0, structuredClone(record));
+
+            // Find bounds using records whose relative positions are stable.
+            let next = -1;
+            let previous = -1;
+            for (let i = index + 1; i < results.length; i++) {
+                next = collection.findIndex(value => value?.[primaryKey] === results[i]?.[primaryKey]);
+                if (next !== -1) break;
+            }
+            for (let i = index - 1; i >= 0; i--) {
+                const neighbor = results[i]?.[primaryKey];
+                if (ids.has(neighbor)) continue;
+                previous = collection.findIndex(value => value?.[primaryKey] === neighbor);
+                if (previous !== -1) break;
+            }
+
+            // An existing record already between its bounds need not move.
+            if (current !== -1 && (next !== -1 || previous !== -1) &&
+                (next === -1 || current < next) &&
+                (previous === -1 || current > previous)) continue;
+
+            const length = collection.length - (current !== -1 ? 1 : 0);
+            const position = next !== -1 ? next - (current !== -1 && current < next ? 1 : 0)
+                : previous !== -1 ? previous + 1 - (current !== -1 && current < previous ? 1 : 0)
+                : Math.min(index, length);
+            if (current === position) continue;
+            if (current !== -1) collection.splice(current, 1);
+            collection.splice(position, 0, item);
         }
     }
     await Promise.all(templates.map(({ render }) => render.ready));
