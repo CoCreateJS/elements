@@ -58,27 +58,38 @@ async function updateRenderQuery(source, data, type) {
         }
     }
 
-    // Use the local query for membership and position of affected records only.
-    let filter = typeof source.getFilter === "function" ? await source.getFilter() : undefined;
-    filter ??= templates[0].render.data?.filter ?? data.filter ?? {};
-    if (filter.isFilter === false) {
-        filter = { ...filter };
-        delete filter.isFilter;
-    }
-    const response = await window.CoCreate.db.execute({
-        ...data,
-        execute: `db.${type}.read`,
-        [type]: [],
-        filter
-    }, { localOnly: true });
-    if (response?.success === false || !Array.isArray(response?.[type])) return;
+    // Refresh the source filter without losing its live pagination cursor.
+    const cachedIndex = filter.filters.get(source)?.index;
+    const sourceFilter = typeof source.getFilter === "function" ? await source.getFilter() : undefined;
+    const cachedFilter = filter.filters.get(source);
+    if (cachedFilter && cachedIndex !== undefined) cachedFilter.index = cachedIndex;
 
-    const results = response[type];
-    const matches = new Set(results.map(record => record?.[primaryKey]));
-
+    // Templates can have different loaded lengths. Reuse queries for equal windows.
+    const queries = new Map();
     for (const { render } of templates) {
         const collection = render.data?.[type];
         if (!Array.isArray(collection)) continue;
+
+        const queryFilter = { ...(sourceFilter ?? render.data?.filter ?? data.filter ?? {}) };
+        queryFilter.index = Number.parseInt(source.getAttribute("filter-index"), 10) || 0;
+        if (collection.length) queryFilter.limit = collection.length;
+        delete queryFilter.loadMore;
+        delete queryFilter.overwrite;
+        if (queryFilter.isFilter === false) delete queryFilter.isFilter;
+
+        const queryKey = JSON.stringify(queryFilter);
+        if (!queries.has(queryKey)) {
+            queries.set(queryKey, window.CoCreate.db.execute({
+                ...data,
+                execute: `db.${type}.read`,
+                [type]: [],
+                filter: queryFilter
+            }, { localOnly: true }));
+        }
+        const response = await queries.get(queryKey);
+        if (response?.success === false || !Array.isArray(response?.[type])) continue;
+        const results = response[type];
+        const matches = new Set(results.map(record => record?.[primaryKey]));
 
         // Remove only affected records that no longer match.
         for (let index = collection.length - 1; index >= 0; index--) {
