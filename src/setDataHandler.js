@@ -33,9 +33,10 @@ async function updateRenderQuery(source, data, type) {
     const primaryKey = type === "object" ? "_id" : "name";
     const records = Array.isArray(data[type]) ? data[type] : data[type] ? [data[type]] : [];
 
+    const ids = new Set(records.map(record => record?.[primaryKey]).filter(id => id != null));
+    if (!ids.size) return;
+
     if (operation === "delete") {
-        const ids = new Set(records.map(record => record?.[primaryKey]).filter(id => id != null));
-        if (!ids.size) return;
         for (const { render } of templates) {
             const collection = render.data?.[type];
             if (Array.isArray(collection)) {
@@ -57,8 +58,7 @@ async function updateRenderQuery(source, data, type) {
         }
     }
 
-    // The local DB owns filtering, sorting and page membership. Re-read the
-    // current view once, then let Render reconcile it in every template.
+    // Use the local query for membership and position of affected records only.
     let filter = typeof source.getFilter === "function" ? await source.getFilter() : undefined;
     filter ??= templates[0].render.data?.filter ?? data.filter ?? {};
     if (filter.isFilter === false) {
@@ -73,14 +73,49 @@ async function updateRenderQuery(source, data, type) {
     }, { localOnly: true });
     if (response?.success === false || !Array.isArray(response?.[type])) return;
 
+    const results = response[type];
+    const matches = new Set(results.map(record => record?.[primaryKey]));
+
     for (const { render } of templates) {
-        const renderData = render.data;
-        const collection = renderData?.[type];
+        const collection = render.data?.[type];
         if (!Array.isArray(collection)) continue;
-        collection.splice(0, collection.length, ...response[type]);
-        if (response.filter) renderData.filter = response.filter;
-        if (render.ready) await render.ready;
+
+        // Remove only affected records that no longer match.
+        for (let index = collection.length - 1; index >= 0; index--) {
+            const id = collection[index]?.[primaryKey];
+            if (ids.has(id) && !matches.has(id)) collection.splice(index, 1);
+        }
+
+        // Process matching changes in query order. Unaffected records retain
+        // their references and relative order, including previously loaded pages.
+        for (let index = 0; index < results.length; index++) {
+            const record = results[index];
+            const id = record?.[primaryKey];
+            if (!ids.has(id)) continue;
+
+            const current = collection.findIndex(item => item?.[primaryKey] === id);
+            if (current !== -1) collection.splice(current, 1);
+
+            // Prefer a neighboring query record already in the active view.
+            // This also handles a query whose index is relative to a page.
+            let position = -1;
+            for (let next = index + 1; next < results.length; next++) {
+                position = collection.findIndex(item => item?.[primaryKey] === results[next]?.[primaryKey]);
+                if (position !== -1) break;
+            }
+            if (position === -1) {
+                for (let previous = index - 1; previous >= 0; previous--) {
+                    const neighbor = collection.findIndex(item => item?.[primaryKey] === results[previous]?.[primaryKey]);
+                    if (neighbor !== -1) {
+                        position = neighbor + 1;
+                        break;
+                    }
+                }
+            }
+            collection.splice(position === -1 ? Math.min(index, collection.length) : position, 0, record);
+        }
     }
+    await Promise.all(templates.map(({ render }) => render.ready));
 }
 
 export async function setDataType(element, data, action) {
