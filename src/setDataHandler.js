@@ -23,15 +23,45 @@ function changedKey(record, key) {
 }
 
 /** Apply a CRUD change to the reactive data owned by each queried template. */
-async function updateRenderQuery(source, data, type) {
+async function setRenderData(source, data, type) {
     const operation = data?.execute?.split(".").at(-1);
-    if (!type || !["create", "update", "delete"].includes(operation)) return;
+    if (!type || !["read", "create", "update", "delete"].includes(operation)) return;
 
     const templates = (source.queryElements?.({ prefix: "render" }) ?? [])
         .filter(template => typeof template.render === "function");
-    if (!templates.length) return;
     const primaryKey = type === "object" ? "_id" : "name";
     const records = Array.isArray(data[type]) ? data[type] : data[type] ? [data[type]] : [];
+
+    if (operation === "read") {
+        if (data.filter?.loadMore) {
+            for (const { render } of templates) {
+                const collection = render.data?.[type];
+                if (!Array.isArray(collection)) continue;
+                const existing = new Set(collection.map(record => record?.[primaryKey]));
+                const additions = records.filter(record => {
+                    const id = record?.[primaryKey];
+                    if (id != null && existing.has(id)) return false;
+                    if (id != null) existing.add(id);
+                    return true;
+                });
+                collection.push(...structuredClone(additions));
+                render.data.filter = { ...data.filter };
+            }
+        } else if (templates.length) {
+            // Each template owns its DB response; do not share raw arrays
+            // between independent reactive proxies.
+            await Promise.all(templates.map(({ render }) => render(structuredClone(data))));
+        } else if (typeof source.renderValue === "function") {
+            await source.renderValue(data);
+        }
+        await Promise.all(templates.map(({ render }) => render.ready));
+        const currentFilter = filter.filters.get(source);
+        if (currentFilter && data.filter?.index !== undefined)
+            currentFilter.index = data.filter.index;
+        source.dispatchEvent(new CustomEvent("fetchedData", { bubbles: true, detail: data }));
+        return;
+    }
+    if (!templates.length) return;
 
     const ids = new Set(records.map(record => record?.[primaryKey]).filter(id => id != null));
     if (!ids.size) return;
@@ -123,7 +153,7 @@ async function updateRenderQuery(source, data, type) {
                     }
                 }
             }
-            collection.splice(position === -1 ? Math.min(index, collection.length) : position, 0, record);
+            collection.splice(position === -1 ? Math.min(index, collection.length) : position, 0, structuredClone(record));
         }
     }
     await Promise.all(templates.map(({ render }) => render.ready));
@@ -228,37 +258,8 @@ export async function setData(element, data) {
             continue;
         }
 
-        // Render installs renderValue on render-query sources. Elements sends
-        // full reads through that source API. CRUD writes are consumer-owned:
-        // mutate the matched template's reactive data directly.
         if (el.hasAttribute("render-query")) {
-            if (data.execute?.endsWith(".read")) {
-                if (data.filter?.loadMore) {
-                    const templates = el.queryElements?.({ prefix: "render" }) ?? [];
-                    const records = Array.isArray(data[type]) ? data[type] : [];
-                    for (const template of templates) {
-                        const render = template.render;
-                        const collection = render?.data?.[type];
-                        if (!Array.isArray(collection)) continue;
-                        collection.push(...records);
-                        if (data.filter) render.data.filter = data.filter;
-                        if (render.ready) await render.ready;
-                    }
-                } else if (typeof el.renderValue === "function") {
-                    await el.renderValue(data);
-                }
-
-                const currentFilter = filter.filters.get(el);
-                if (currentFilter && data.filter?.index !== undefined)
-                    currentFilter.index = data.filter.index;
-
-                el.dispatchEvent(new CustomEvent("fetchedData", {
-                    bubbles: true,
-                    detail: data
-                }));
-            } else {
-                await updateRenderQuery(el, data, type);
-            }
+            await setRenderData(el, data, type);
             continue;
         }
 
@@ -374,7 +375,7 @@ async function filterData(element, data, type, key) {
     if (key === "$length" && (data.error || !Array.isArray(data[type]))) return;
     if (data.execute && !data.execute.endsWith(".read")) {
         // Filtered counts refresh through their own query. Rendered collections
-        // are handled by updateRenderQuery on the render-query source.
+        // are handled by setRenderData on the render-query source.
         if (key === "$length" && element.getFilter && element.setFilter) {
             if (!data[type]?.length) return;
             element.setFilter(await element.getFilter());
@@ -437,25 +438,10 @@ async function filterData(element, data, type, key) {
         }
     }
 
-    let isRendered = element.querySelector("[render-clone]");
     if (operator) {
         element.setValue(value);
-    } else if (
-        element.renderValue &&
-        data.execute &&
-        data.execute.endsWith(".read") &&
-        data.filter &&
-        (data.filter.overwrite || !isRendered)
-    ) {
-        await element.renderValue(data);
-    } else if (
-        (data.filter && data.filter.loadMore) ||
-        (data.execute && data.execute.endsWith(".read") && isRendered)
-    ) {
-        await loadMore(element, data, type);
     } else if (element.renderValue) {
-        if (key)
-            data = { [key]: data }
+        if (key) data = { [key]: data };
         await element.renderValue(data);
     } else if (key === "$length") {
         element.setValue(data[type].length);
@@ -489,26 +475,6 @@ async function filterData(element, data, type, key) {
     element.dispatchEvent(evt);
 
     if (!data[type] || !Array.isArray(data[type]) || !data[type].length) return;
-}
-
-async function loadMore(element, data, type, sort) {
-    const renderedData = await element.getData();
-    if (!renderedData || !renderedData[type]) return;
-
-    const key = type === "object" ? "_id" : "name";
-    const renderedKeys = new Set(renderedData[type].map(item => item[key]));
-    const records = data[type].filter(item => {
-        if (renderedKeys.has(item[key])) return false;
-        renderedKeys.add(item[key]);
-        return true;
-    });
-    if (records.length) {
-        await element.renderValue({
-            ...data,
-            [type]: records,
-            filter: { ...data.filter, loadMore: true, overwrite: false }
-        });
-    }
 }
 
 export default { setDataType, setData }
