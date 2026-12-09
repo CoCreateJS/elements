@@ -1,26 +1,8 @@
-import {
-    dotNotationToObject,
-    createUpdate,
-    getAttributes,
-    checkValue,
-    getValueFromObject
-} from "@cocreate/utils";
+import { getAttributes } from "@cocreate/utils";
+import { evaluateSync } from "@cocreate/evaluate";
 import filter from "@cocreate/filter";
-import { elements, forms, keys } from "./mapRegistry.js";
+import { forms } from "./mapRegistry.js";
 import { getDataElements } from "./getDataHandler.js";
-
-const isUpdateChanges = record => record && (Object.hasOwn(record, '$set') || Object.hasOwn(record, '$unset'));
-const recordChanges = record => ({ _id: record._id, ...(record.$set ? { $set: record.$set } : {}), ...(record.$unset ? { $unset: record.$unset } : {}) });
-const mergeRecord = (record, current) => isUpdateChanges(record)
-    ? createUpdate(structuredClone(current), recordChanges(record))
-    : dotNotationToObject(record, current);
-
-// A missing field in an update patch means untouched, rather than empty.
-function changedKey(record, key) {
-    const path = key.replace(/\[(\d+)\]/g, '.$1').replace(/\.\$length$/, '');
-    return [...Object.keys(record.$set ?? {}), ...Object.keys(record.$unset ?? {})]
-        .some(changed => changed === path || changed.startsWith(path + '.') || path.startsWith(changed + '.'));
-}
 
 /** Apply a CRUD change to the reactive data owned by each queried template. */
 async function setRenderData(source, data, type) {
@@ -256,243 +238,89 @@ export async function setDataType(element, data, action) {
     }
 }
 
-export async function setData(element, data) {
-    if (!element) {
-        element = getDataElements(data);
-        if (!element.length) return;
+// Translate existing binding syntax at the Elements boundary.
+function resolveValue(element, data, type, key, filtered = false) {
+    const records = Array.isArray(data[type]) ? data[type] : data[type] ? [data[type]] : [];
+    const id = element.getAttribute('object');
+    const selected = type === 'object' && id ? records.filter(record => record._id === id) : records;
+    const list = selected;
+    const record = list[0];
+    const sandbox = { record, records: list, response: data };
+    const evaluate = expression => evaluateSync({ executeAST: expression, node: element, sandbox });
+    if (!key) return data;
+    if (key === '{}') return record;
+    if (key === '$length') return list.length;
+    if (key === '$data' || key.startsWith('$data.') || key.startsWith('$data['))
+        return evaluate('$response' + key.slice(5));
+    if (key === `$${type}` || key.startsWith(`$${type}.`) || key.startsWith(`$${type}[`))
+        return evaluate('$records' + key.slice(type.length + 1));
+    if (key.endsWith('.$length')) {
+        const value = evaluate('$record.' + key.slice(0, -8) + '.length');
+        return typeof value === 'number' ? value : 0;
     }
-    if (!(element instanceof HTMLCollection) && !Array.isArray(element))
-        element = [element];
+    if (filtered && key.startsWith('$sum.')) {
+        const values = evaluate('$(records.' + key.slice(5) + ')');
+        sandbox.numbers = Array.isArray(values) ? values.filter(value => typeof value === 'number') : [];
+        return evaluate('$add($numbers)');
+    }
+    if (key.startsWith('$')) return evaluate(key);
+    if (filtered) {
+        const values = [];
+        let scalar = false;
+        for (const item of list) {
+            sandbox.record = item;
+            const expression = '$record.' + key;
+            const value = evaluate(expression);
+            if (value === expression || value === undefined) continue;
+            if (Array.isArray(value)) values.push(...value);
+            else { scalar = true; values.push(value); }
+        }
+        return scalar && values.length === 1 ? values[0] : values;
+    }
+    const expression = '$record.' + key;
+    const value = evaluate(expression);
+    return value === expression ? undefined : value;
+}
 
-    let type = data.type;
-    if (!type && data.execute) {
-        type = data.execute.split(".")[1];
-    } else if (type == "key") type = "object";
-
-    for (let el of element) {
-        // Keep SSR content for this element without skipping its batch siblings.
-        if (el.hasAttribute("rendered")) {
-            el.removeAttribute("rendered");
+export async function setData(element, data) {
+    element ??= getDataElements(data);
+    if (!(element instanceof HTMLCollection) && !Array.isArray(element)) element = [element];
+    let type = data.type ?? data.execute?.split('.')[1];
+    if (type === 'key') type = 'object';
+    const records = data[type];
+    const read = data.execute?.endsWith('.read');
+    for (const el of element) {
+        if (el.hasAttribute('rendered')) { el.removeAttribute('rendered'); continue; }
+        if (el.hasAttribute('render-query')) { await setRenderData(el, data, type); continue; }
+        if (['database','array','object','key'].includes(el.getAttribute('actions'))) continue;
+        const {key,isRead,isUpdate,isListen,isCrdt} = getAttributes(el);
+        if (key !== undefined && typeof key !== 'string') {
+            console.error('[CoCreate elements] Ignoring non-string key', key);
             continue;
         }
-
-        if (el.hasAttribute("render-query")) {
-            await setRenderData(el, data, type);
-            continue;
-        }
-
-        if (
-            data.execute?.endsWith(".delete") &&
-            !(el.getFilter || el.renderValue)
-        )
-            continue;
-        if (el.hasAttribute("render-json")) {
-            console.log("render-json", "");
-        }
-
-        let reference = el.getAttribute("reference");
-        let action = el.getAttribute("actions");
-        if (action && ["database", "array", "object", "key"].includes(action))
-            continue;
-
-        const { key, isRead, isUpdate, isListen, isCrdt } = getAttributes(el);
-        if (key !== undefined && typeof key !== "string") {
-            console.error("[CoCreate elements] Ignoring element with a non-string key", {
-                key,
-                keyType: typeof key,
-                element: el
-            });
-            continue;
-        }
-
-        const hasRenderController =
-            el.hasAttribute("render-query") || el.hasAttribute("render-json");
-
-        // array/object without a key establishes CRUD identity only. Do not
-        // write the response into the element unless it explicitly controls a
-        // render target.
-        if (key === undefined && !hasRenderController) continue;
-
-        let elementType = el.getAttribute("type");
-        if (elementType !== "file" && (el.getFilter || el.renderValue))
-            await filterData(el, data, type, key);
-        else {
-            if (!data[type] || !data[type].length) {
-                if (el.hasAttribute("value-dispatch")) el.setValue("");
+        if (key === undefined && !el.hasAttribute('render-json')) continue;
+        if (el.getAttribute('type') !== 'file' && (el.getFilter || el.renderValue)) {
+            if (data.execute && !read) {
+                if (key === '$length' && records?.length && el.getFilter && el.setFilter)
+                    await el.setFilter(await el.getFilter());
                 continue;
             }
-
-            if (key && checkValue(key)) {
-                const patch = data.execute === 'db.object.update'
-                    ? data[type].find(record => record._id === el.getAttribute('object')) ?? data[type][0]
-                    : undefined;
-                if (isUpdateChanges(patch) && (key === '{}' || !key.startsWith('$'))) {
-                    if (key !== '{}' && !changedKey(patch, key)) continue;
-                    if (isRead === 'false' || isCrdt === 'true' || isUpdate === 'false' || isListen === 'false') continue;
-                    const current = el.getValue ? await el.getValue() : undefined;
-                    let base = key === '{}' && current && typeof current === 'object' ? structuredClone(current) : {};
-                    const path = key.replace(/\.\$length$/, '');
-                    if (key !== '{}' && current !== undefined)
-                        createUpdate(base, { $set: { [path]: current } });
-                    base = mergeRecord(patch, base);
-                    if (base === false) continue;
-                    let value = key === '{}' ? base : getValueFromObject(base, path);
-                    if (key.endsWith('.$length')) value = value?.length ?? 0;
-                    await el.setValue(value === undefined ? '' : value);
-                    continue;
-                }
-                let value;
-                if (key.includes("$length")) {
-                    value = getValueFromObject(
-                        data[type][0],
-                        key.replace(/\.\$length$/, "")
-                    );
-                    if (value) value = value.length;
-                    else value = 0;
-                } else {
-                    let $update = data[type][0].$update;
-                    if ($update) {
-                        delete data[type][0].$update;
-                        data[type][0] = { ...data[type][0], ...$update };
-                    } else if (key === "$data") {
-                        value = data;
-                    } else if (key && key.startsWith("$data")) {
-                        value = getValueFromObject(data, key.slice(1));
-                    } else if (key === `$${type}`) {
-                        value = data[type];
-                    } else if (key && key.startsWith(`$${type}`)) {
-                        value = getValueFromObject(data, key.slice(1));
-                    } else if (key === "{}") {
-                        value = data[type][0];
-                        if (reference === "false") {
-                            delete data[type][0].$storage;
-                            delete data[type][0].$database;
-                            delete data[type][0].$array;
-                        }
-                    } else {
-                        value = getValueFromObject(data[type][0], key);
-                    }
-                }
-
-                if (!data[type].length) continue;
-                if (isRead === "false" || isCrdt === "true") continue;
-                if (
-                    isUpdate === "false" ||
-                    (isListen === "false" && !data.execute.endsWith(".read"))
-                )
-                    continue;
-
-                // TODO: db.object.update data returned from server will not include $operator
-                el.setValue(value);
-            }
+            if (key === '$length' && (data.error || !Array.isArray(records))) continue;
+            const value = resolveValue(el,data,type,key,true);
+            if (el.renderValue && key !== '$length' && !key?.startsWith('$sum.'))
+                await el.renderValue(key ? {[key]:value} : value);
+            else await el.setValue(value);
+            const cached = filter.filters.get(el);
+            if (cached && data.filter) cached.index = data.filter.index;
+            el.dispatchEvent(new CustomEvent('fetchedData',{bubbles:true,detail:data}));
+            continue;
         }
+        if (data.execute?.endsWith('.delete')) continue;
+        if (!records?.length) { if (el.hasAttribute('value-dispatch')) el.setValue(''); continue; }
+        if (!key || isRead === 'false' || isCrdt === 'true' || isUpdate === 'false' || (isListen === 'false' && !read)) continue;
+        const value = resolveValue(el,data,type,key);
+        await el.setValue(value === undefined && !read ? '' : value);
     }
-}
+};
 
-async function filterData(element, data, type, key) {
-    if (key === "$length" && (data.error || !Array.isArray(data[type]))) return;
-    if (data.execute && !data.execute.endsWith(".read")) {
-        // Filtered counts refresh through their own query. Rendered collections
-        // are handled by setRenderData on the render-query source.
-        if (key === "$length" && element.getFilter && element.setFilter) {
-            if (!data[type]?.length) return;
-            element.setFilter(await element.getFilter());
-        }
-        return;
-    }
-
-    let operator = "",
-        value;
-
-    if (key && !key.includes("$length") && key !== "{}") {
-        if (!data || !type) return;
-
-        if (key.startsWith("$")) {
-            operator = key.split(".")[0] || "";
-        }
-
-        let property = key;
-        if (operator) {
-            property = property.replace(operator + ".", "");
-            if (operator === "$sum") {
-                value = 0;
-            }
-        }
-        if (Array.isArray(data[type])) {
-            let filteredItems = [],
-                isObject;
-            for (let doc of data[type]) {
-                if (!doc.$storage) continue;
-                // TODO: should have been handled by getDataElements()
-                if (type === "object") {
-                    let _id = element.getAttribute("object");
-                    if (_id && doc._id !== _id) continue;
-                    let $update = doc.$update;
-                    if ($update) {
-                        delete doc.$update;
-                        doc = { ...doc, ...$update };
-                    }
-                }
-                let docValue = getValueFromObject(doc, property);
-                if (docValue) {
-                    if (operator === "$sum" && typeof docValue === "number") {
-                        if (typeof value !== "number") value = 0;
-                        value += docValue || 0;
-                    } else if (Array.isArray(docValue)) {
-                        filteredItems.push(...docValue);
-                    } else {
-                        isObject = true;
-                        filteredItems.push(docValue);
-                    }
-                } else continue;
-            }
-
-            if (isObject && filteredItems.length === 1) {
-                filteredItems = filteredItems[0];
-            }
-            if (!operator) data = filteredItems;
-        } else {
-            data = { [property]: data[type][property] };
-        }
-    }
-
-    if (operator) {
-        element.setValue(value);
-    } else if (element.renderValue) {
-        if (key) data = { [key]: data };
-        await element.renderValue(data);
-    } else if (key === "$length") {
-        element.setValue(data[type].length);
-    } else if (key && key.includes("$length")) {
-        let value = getValueFromObject(
-            data[type][0],
-            key.replace(/\.\$length$/, "")
-        );
-        element.setValue(value.length);
-    } else if (key === "$data") {
-        value = data;
-    } else if (key && key.startsWith("$data")) {
-        value = getValueFromObject(data, key.slice(1));
-    } else if (key === `$${type}`) {
-        value = data[type];
-    } else if (key && key.startsWith(`$${type}`)) {
-        value = getValueFromObject(data, key.slice(1));
-    } else if (key === "{}") {
-        value = data[type][0];
-    } else if (data) element.setValue(data);
-
-    if (data.filter) {
-        let filterElement = filter.filters.get(element);
-        if (filterElement) filterElement.index = data.filter.index;
-    }
-
-    const evt = new CustomEvent("fetchedData", {
-        bubbles: true,
-        detail: data
-    });
-    element.dispatchEvent(evt);
-
-    if (!data[type] || !Array.isArray(data[type]) || !data[type].length) return;
-}
-
-export default { setDataType, setData }
+export default { setDataType, setData };
