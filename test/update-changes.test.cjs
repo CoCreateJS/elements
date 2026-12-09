@@ -7,12 +7,11 @@ const test = require('node:test');
 async function load() {
     const { createUpdate } = await import('../../utils/src/modules/createUpdate.js');
     const { getValueFromObject } = await import('../../utils/src/modules/getValueFromObject.js');
-    const { queryData } = await import('../../utils/src/modules/dataQuery.js');
     const context = vm.createContext({ console, structuredClone, HTMLCollection: class {}, CustomEvent: class {} });
     const source = fs.readFileSync(path.join(__dirname, '../src/setDataHandler.js'), 'utf8');
     const module = new vm.SourceTextModule(source, { context });
     const modules = {
-        '@cocreate/utils': { createUpdate, getValueFromObject, queryData,
+        '@cocreate/utils': { createUpdate, getValueFromObject,
             dotNotationToObject: (value, current) => Object.assign(current || {}, value),
             searchData: () => true, sortData: value => value, checkValue: () => true,
             getAttributes: el => ({ key: el.getAttribute('key') }) },
@@ -56,21 +55,6 @@ test('unset clears only affected inputs; empty strings and literal operators rem
     assert.deepEqual(literal.values, ['$pop']);
     await setData(name, packet({ $set: {} }));
     assert.deepEqual(name.values, [''], 'A no-op acknowledgment changes no input');
-});
-
-test('filtered rendered rows merge patches before evaluating unchanged query fields', async () => {
-    const setData = await load();
-    const row = input('{}', undefined);
-    const renders = [];
-    row.getData = async () => ({ object: [{ _id: 'id', status: 'active', name: 'local edit', value: 1 }], filter: { query: { status: 'active' } } });
-    row.renderValue = async data => renders.push(data);
-    row.querySelector = () => null;
-    await setData(row, packet({ $set: { value: 2 } }));
-    assert.equal(renders.length, 1);
-    assert.equal(renders[0].object[0].name, 'local edit');
-    assert.equal(renders[0].object[0].status, 'active');
-    assert.equal(renders[0].object[0].value, 2);
-    assert.equal(renders[0].filter.remove, undefined);
 });
 
 test('multi-object updates select the matching input document', async () => {

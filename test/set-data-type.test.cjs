@@ -4,10 +4,13 @@ const path = require("node:path");
 const vm = require("node:vm");
 const test = require("node:test");
 
-async function loadSetDataType(watchedElements = []) {
+async function loadSetDataType(watchedElements = [], executeLocal = async payload => ({
+    ...payload, success: true, [payload.execute.split('.')[1]]: []
+})) {
     const context = vm.createContext({
         console,
         HTMLCollection: class {},
+        window: { CoCreate: { db: { execute: executeLocal } } },
         CustomEvent: class {
             constructor(name, options) {
                 this.name = name;
@@ -22,13 +25,13 @@ async function loadSetDataType(watchedElements = []) {
     const module = new vm.SourceTextModule(source, { context });
     const modules = {
         "@cocreate/utils": {
-            dotNotationToObject: value => value, createUpdate: (current, update) => Object.assign(current, update),
+            dotNotationToObject: (value, current = {}) => Object.assign(current, value), createUpdate: (current, update) => Object.assign(current, update),
             queryData: () => true,
             searchData: () => true,
             sortData: value => value,
             getAttributes: element => ({ key: element.getAttribute('key') ?? undefined }),
             checkValue: () => true,
-            getValueFromObject: () => undefined
+            getValueFromObject: (object, key) => object?.[key]
         },
         "@cocreate/filter": { default: { filters: new Map() } },
         "./mapRegistry.js": {
@@ -78,7 +81,7 @@ test("setDataType tolerates a form that has not entered the registry yet", async
     assert.equal(attributes.object, "6abb2ce702c3c7e6fbec0215");
 });
 
-test('saved is dispatched only after response fields following async work are updated', async () => {
+test('saved waits for render-query template mutations to finish', async () => {
     let release;
     let idValue = '';
     const gate = new Promise(resolve => { release = resolve; });
@@ -89,11 +92,19 @@ test('saved is dispatched only after response fields following async work are up
         dispatchEvent() {}
     });
     const renderer = watcher({ 'render-query': 'template' });
-    renderer.renderValue = async () => {};
-    renderer.getData = () => gate;
+    const renderedData = { object: [] };
+    const render = () => Promise.resolve();
+    render.data = renderedData;
+    Object.defineProperty(render, 'ready', { get: () => gate });
+    renderer.queryElements = () => [{ render }];
     const idField = watcher({ key: '_id' });
     idField.setValue = value => { idValue = value; };
-    const setDataType = await loadSetDataType([renderer, idField]);
+    const id = '65f8cb447b39a3c1a8904e22';
+    const setDataType = await loadSetDataType([renderer, idField], async payload => ({
+        ...payload,
+        success: true,
+        object: [{ _id: id, $array: 'clusters' }]
+    }));
     const attributes = { array: 'clusters', object: 'pending' };
     const form = {
         tagName: 'FORM',
@@ -102,7 +113,6 @@ test('saved is dispatched only after response fields following async work are up
         getAttribute: name => attributes[name] ?? null,
         setAttribute: (name, value) => { attributes[name] = value; }
     };
-    const id = '65f8cb447b39a3c1a8904e22';
     const savedIds = [];
     const completion = setDataType(form, {
         type: 'object', execute: 'db.object.create', array: 'clusters',
@@ -114,5 +124,6 @@ test('saved is dispatched only after response fields following async work are up
     release();
     await completion;
     assert.equal(idValue, id);
+    assert.equal(renderedData.object[0]._id, id);
     assert.deepEqual(savedIds, [id]);
 });

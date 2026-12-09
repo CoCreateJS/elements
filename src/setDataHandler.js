@@ -1,16 +1,13 @@
 import {
     dotNotationToObject,
     createUpdate,
-    queryData,
-    searchData,
-    sortData,
     getAttributes,
     checkValue,
     getValueFromObject
 } from "@cocreate/utils";
 import filter from "@cocreate/filter";
 import { elements, forms, keys } from "./mapRegistry.js";
-import { getDataElements, getDataObject } from "./getDataHandler.js";
+import { getDataElements } from "./getDataHandler.js";
 
 const isUpdateChanges = record => record && (Object.hasOwn(record, '$set') || Object.hasOwn(record, '$unset'));
 const recordChanges = record => ({ _id: record._id, ...(record.$set ? { $set: record.$set } : {}), ...(record.$unset ? { $unset: record.$unset } : {}) });
@@ -23,6 +20,67 @@ function changedKey(record, key) {
     const path = key.replace(/\[(\d+)\]/g, '.$1').replace(/\.\$length$/, '');
     return [...Object.keys(record.$set ?? {}), ...Object.keys(record.$unset ?? {})]
         .some(changed => changed === path || changed.startsWith(path + '.') || path.startsWith(changed + '.'));
+}
+
+/** Apply a CRUD change to the reactive data owned by each queried template. */
+async function updateRenderQuery(source, data, type) {
+    const operation = data?.execute?.split(".").at(-1);
+    if (!type || !["create", "update", "delete"].includes(operation)) return;
+
+    const templates = (source.queryElements?.({ prefix: "render" }) ?? [])
+        .filter(template => typeof template.render === "function");
+    if (!templates.length) return;
+    const primaryKey = type === "object" ? "_id" : "name";
+    const records = Array.isArray(data[type]) ? data[type] : data[type] ? [data[type]] : [];
+
+    if (operation === "delete") {
+        const ids = new Set(records.map(record => record?.[primaryKey]).filter(id => id != null));
+        if (!ids.size) return;
+        for (const { render } of templates) {
+            const collection = render.data?.[type];
+            if (Array.isArray(collection)) {
+                for (let index = collection.length - 1; index >= 0; index--) {
+                    if (ids.has(collection[index]?.[primaryKey])) collection.splice(index, 1);
+                }
+            }
+            if (render.ready) await render.ready;
+        }
+        return;
+    }
+
+    // A create/update can arrive before the templates receive their first
+    // read. Initialize missing envelopes so the local query can supply them.
+    for (const { render } of templates) {
+        if (!Array.isArray(render.data?.[type])) {
+            await render({ ...data, [type]: [] });
+            if (render.ready) await render.ready;
+        }
+    }
+
+    // The local DB owns filtering, sorting and page membership. Re-read the
+    // current view once, then let Render reconcile it in every template.
+    let filter = typeof source.getFilter === "function" ? await source.getFilter() : undefined;
+    filter ??= templates[0].render.data?.filter ?? data.filter ?? {};
+    if (filter.isFilter === false) {
+        filter = { ...filter };
+        delete filter.isFilter;
+    }
+    const response = await window.CoCreate.db.execute({
+        ...data,
+        execute: `db.${type}.read`,
+        [type]: [],
+        filter
+    }, { localOnly: true });
+    if (response?.success === false || !Array.isArray(response?.[type])) return;
+
+    for (const { render } of templates) {
+        const renderData = render.data;
+        const collection = renderData?.[type];
+        if (!Array.isArray(collection)) continue;
+        collection.splice(0, collection.length, ...response[type]);
+        if (response.filter) renderData.filter = response.filter;
+        if (render.ready) await render.ready;
+    }
 }
 
 export async function setDataType(element, data, action) {
@@ -104,34 +162,6 @@ export async function setDataType(element, data, action) {
     }
 }
 
-function get$in(query, mergedValues = []) {
-    for (let key of Object.keys(query)) {
-        if (key === "$and" || key === "$or" || key === "$nor") {
-            for (let i = 0; i < query[key].length; i++) {
-                sort$in(query[key][i], mergedValues);
-            }
-        } else if (
-            typeof query[key] === "object" &&
-            !Array.isArray(query[key])
-        ) {
-            if (query[key].$in)
-                mergedValues = [...mergedValues, ...query[key].$in];
-        }
-    }
-    return mergedValues;
-}
-
-function sort$in(data, query) {
-    let mergedValues = get$in(query);
-
-    if (mergedValues.length) {
-        const sorted = mergedValues
-            .map((name) => data.find((career) => career.name === name))
-            .filter((career) => career !== undefined);
-        return sorted;
-    }
-}
-
 export async function setData(element, data) {
     if (!element) {
         element = getDataElements(data);
@@ -145,11 +175,6 @@ export async function setData(element, data) {
         type = data.execute.split(".")[1];
     } else if (type == "key") type = "object";
 
-    if (data.filter && data.filter.query) {
-        let sortedData = sort$in(data[type], data.filter.query);
-        if (sortedData && sortedData.length) data[type] = sortedData;
-    }
-
     for (let el of element) {
         // Keep SSR content for this element without skipping its batch siblings.
         if (el.hasAttribute("rendered")) {
@@ -158,10 +183,36 @@ export async function setData(element, data) {
         }
 
         // Render installs renderValue on render-query sources. Elements sends
-        // the complete CRUD read payload through that source API.
+        // full reads through that source API. CRUD writes are consumer-owned:
+        // mutate the matched template's reactive data directly.
         if (el.hasAttribute("render-query")) {
-            if (data.execute?.endsWith(".read") && typeof el.renderValue === "function")
-                await el.renderValue(data);
+            if (data.execute?.endsWith(".read")) {
+                if (data.filter?.loadMore) {
+                    const templates = el.queryElements?.({ prefix: "render" }) ?? [];
+                    const records = Array.isArray(data[type]) ? data[type] : [];
+                    for (const template of templates) {
+                        const render = template.render;
+                        const collection = render?.data?.[type];
+                        if (!Array.isArray(collection)) continue;
+                        collection.push(...records);
+                        if (data.filter) render.data.filter = data.filter;
+                        if (render.ready) await render.ready;
+                    }
+                } else if (typeof el.renderValue === "function") {
+                    await el.renderValue(data);
+                }
+
+                const currentFilter = filter.filters.get(el);
+                if (currentFilter && data.filter?.index !== undefined)
+                    currentFilter.index = data.filter.index;
+
+                el.dispatchEvent(new CustomEvent("fetchedData", {
+                    bubbles: true,
+                    detail: data
+                }));
+            } else {
+                await updateRenderQuery(el, data, type);
+            }
             continue;
         }
 
@@ -275,20 +326,13 @@ export async function setData(element, data) {
 
 async function filterData(element, data, type, key) {
     if (key === "$length" && (data.error || !Array.isArray(data[type]))) return;
-    if (
-        data.execute &&
-        !data.execute.endsWith(".read") &&
-        (element.getFilter || element.renderValue)
-    ) {
-        // A write payload is a document delta, not the result of this count's
-        // query. Keep the displayed count until its own filtered read completes.
-        // Re-read even for partial updates: a document may have left the query.
+    if (data.execute && !data.execute.endsWith(".read")) {
+        // Filtered counts refresh through their own query. Rendered collections
+        // are handled by updateRenderQuery on the render-query source.
         if (key === "$length" && element.getFilter && element.setFilter) {
-            if (data.error || !data[type]?.length) return;
+            if (!data[type]?.length) return;
             element.setFilter(await element.getFilter());
-            return;
         }
-        await checkFilters(element, data, type);
         return;
     }
 
@@ -418,159 +462,6 @@ async function loadMore(element, data, type, sort) {
             [type]: records,
             filter: { ...data.filter, loadMore: true, overwrite: false }
         });
-    }
-}
-
-async function checkFilters(element, data, type) {
-    if (type && data[type]) {
-        const applyUpdate = (record) => {
-            if (!record?.$update) return record;
-            const { $update, ...fields } = record;
-            return { ...fields, ...$update };
-        };
-        data = {
-            ...data,
-            [type]: Array.isArray(data[type])
-                ? data[type].map(applyUpdate)
-                : applyUpdate(data[type])
-        };
-    }
-
-    let localData;
-    if (!element.getData) {
-        // TODO: getDataObject is related to render or form, but filter could exist on an input which does not have getData
-        // TODO: generate an object of current element key: value to use with filter. because filter is used object is not defined
-        localData = getDataObject(element);
-        if (localData && Array.isArray(localData[type])) {
-            localData = localData[type][0];
-        }
-    } else localData = await element.getData();
-
-    if (!localData) return;
-
-    let filter = localData.filter
-    let newData;
-    if (type) {
-        localData = localData[type];
-        newData = data[type];
-    } else newData = data;
-
-    if (localData == null) {
-        if (element.renderValue) localData = [];
-        else return;
-    }
-
-    if (
-        newData == null ||
-        (Array.isArray(newData) && newData.length === 0)
-    )
-        return;
-
-    if (Array.isArray(localData)) {
-        if (Array.isArray(newData)) {
-            for (let i = 0; i < newData.length; i++) {
-                checkIndex(element, data, localData, newData[i], type, filter);
-            }
-        } else {
-            checkIndex(element, data, localData, newData, type, filter);
-        }
-    } else {
-        if (data.execute?.endsWith(".delete")) return;
-
-        let matched = false;
-        let primaryKey;
-        if (type === "object") {
-            primaryKey = "_id";
-        } else {
-            primaryKey = "name";
-        }
-
-        if (Array.isArray(newData)) {
-            for (let i = 0; i < newData.length; i++) {
-                if (!newData[i]) continue;
-                if (
-                    typeof localData === "string" &&
-                    localData === newData[i][primaryKey]
-                ) {
-                    localData = newData[i];
-                    matched = true;
-                } else if (localData[primaryKey] && localData[primaryKey] === newData[i][primaryKey]) {
-                    localData = mergeRecord(newData[i], localData);
-                    matched = true;
-                }
-            }
-        } else if (typeof localData === "string" && localData === newData[primaryKey]) {
-            localData = newData;
-            matched = true;
-        } else if (localData[primaryKey] && localData[primaryKey] === newData[primaryKey]) {
-            localData = mergeRecord(newData, localData);
-            matched = true;
-        }
-
-        if (!matched) return;
-        if (Array.isArray(newData) ? newData.some(isUpdateChanges) : isUpdateChanges(newData))
-            data = { ...data, [type]: Array.isArray(newData) ? [localData] : localData };
-        if (element.renderValue) element.renderValue(data);
-        // render({ element, data, key: type });
-        else if (data) element.setValue(localData);
-    }
-}
-
-function checkIndex(element, data, localData, newData, type, filter) {
-    if (!newData) return;
-    const primaryKey = type === "object" ? "_id" : "name";
-    const primaryValue = newData[primaryKey];
-    let index = localData.findIndex(
-        (item) => item?.[primaryKey] === primaryValue
-    );
-    if (isUpdateChanges(newData)) {
-        if (index === -1) {
-            // A partial record cannot establish whether an unseen item enters a query.
-            if (element.setFilter && filter) element.setFilter(filter);
-            return;
-        }
-        newData = mergeRecord(newData, localData[index]);
-        if (newData === false) return;
-        data = { ...data, [type]: [newData], filter: { ...data.filter } };
-    }
-    const isMatch =
-        (!filter?.query || queryData(newData, filter.query)) &&
-        (!filter?.search || searchData(newData, filter.search));
-
-    if (!data.filter) data.filter = {};
-
-    if (data.execute.endsWith(".delete") || !isMatch) {
-        if (index === -1) return;
-        data.filter.remove = true;
-        localData.splice(index, 1);
-    } else {
-        if (data.execute.endsWith(".create")) {
-            if (index === -1) {
-                data.filter.create = true;
-                index = localData.length;
-                localData.push(newData);
-            }
-        } else {
-            if (index === -1) return;
-            data.filter.update = true;
-            data.filter.currentIndex = index;
-            localData[index] = dotNotationToObject(newData, localData[index]);
-        }
-
-        if (filter && filter.sort) {
-            localData = sortData(localData, filter.sort);
-            index = localData.findIndex(
-                (item) => item?.[primaryKey] === primaryValue
-            );
-        }
-    }
-
-    if (index >= 0) {
-        if (data.filter.currentIndex === index)
-            delete data.filter.currentIndex;
-        data.filter.index = index;
-        if (element.renderValue) element.renderValue(data);
-        else if (data) element.setValue(localData);
     }
 }
 
