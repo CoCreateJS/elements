@@ -64,13 +64,13 @@ test('filtered counts for different clusters are read in separate batches', asyn
     const counts = ['cluster-a', 'cluster-b'].map(cluster => {
         const el = element('');
         el.data = { array: 'servers', object: '', key: '$length' };
-        el.getFilter = async () => ({ query: { cluster_id: cluster }, index: 0 });
+        el.getFilter = async () => ({ query: { clusterId: cluster }, index: 0 });
         return el;
     });
     await f.init(counts);
     f.flush();
     assert.equal(f.requests.length, 2);
-    assert.deepEqual(f.requests.map(data => data.filter.query.cluster_id), ['cluster-a', 'cluster-b']);
+    assert.deepEqual(f.requests.map(data => data.filter.query.clusterId), ['cluster-a', 'cluster-b']);
 });
 
 test('a pending field does not block reads for ready elements in the same SSR page', async () => {

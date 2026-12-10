@@ -80,7 +80,7 @@ test('filtered counts retain their value during writes and refresh each cluster 
     const setData = await loadSetData();
     const counts = ['cluster-a', 'cluster-b'].map(cluster => {
         const el = element({ array: 'servers', object: '', key: '$length' });
-        el.getFilter = async () => ({ query: { cluster_id: cluster }, index: 0 });
+        el.getFilter = async () => ({ query: { clusterId: cluster }, index: 0 });
         el.refreshes = [];
         el.setFilter = filter => el.refreshes.push(filter);
         return el;
@@ -89,12 +89,12 @@ test('filtered counts retain their value during writes and refresh each cluster 
         await setData(el, { execute: 'db.object.read', array: 'servers', object: [{ _id: 'server' }] });
     }
     for (const execute of ['db.object.create', 'db.object.update', 'db.object.delete']) {
-        await setData(counts, { execute, array: 'servers', object: [{ _id: 'server', $update: { cluster_id: 'cluster-b' } }] });
+        await setData(counts, { execute, array: 'servers', object: [{ _id: 'server', $update: { clusterId: 'cluster-b' } }] });
     }
     for (let i = 0; i < counts.length; i++) {
         assert.deepEqual(counts[i].values, [1]);
         assert.equal(counts[i].refreshes.length, 3);
-        assert.equal(counts[i].refreshes[0].query.cluster_id, ['cluster-a', 'cluster-b'][i]);
+        assert.equal(counts[i].refreshes[0].query.clusterId, ['cluster-a', 'cluster-b'][i]);
     }
     await setData(counts[0], { execute: 'db.object.read', array: 'servers', object: [], error: [{ message: 'failed' }] });
     assert.deepEqual(counts[0].values, [1]);
@@ -113,12 +113,12 @@ test('unmatched document updates do not write the empty object attribute into a 
 test('read=false keeps a deferred value expression intact when a save response arrives', async () => {
     const setData = await loadSetData();
     const expression = '$query($closest #provision-workflow #cluster-object-id).getValue()';
-    const el = element({ key: 'cluster_id', read: 'false', value: expression });
+    const el = element({ key: 'clusterId', read: 'false', value: expression });
     el.setValue = value => { el.values.push(value); el.value = value; };
     el.value = expression;
     await setData(el, {
         execute: 'db.object.create', array: 'servers',
-        object: [{ _id: 'server', cluster_id: '65f8cb447b39a3c1a8904e22' }]
+        object: [{ _id: 'server', clusterId: '65f8cb447b39a3c1a8904e22' }]
     });
     assert.equal(el.value, expression);
     assert.deepEqual(el.values, []);
