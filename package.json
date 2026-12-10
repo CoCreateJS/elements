@@ -1,6 +1,6 @@
 {
   "name": "@cocreate/elements",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "Reactive, declarative HTML data binding for reading, updating and synchronizing application data with DOM elements. Build real-time, data-driven interfaces using standard HTML attributes and JavaScript.",
   "keywords": [
     "cocreatejs",
