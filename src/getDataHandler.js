@@ -79,7 +79,7 @@ export function getDataKey(data) {
     const attributes = [
         "host",
         "organizationId",
-        "apikey",
+        "apiKey",
         "execute",
         "type",
         "storage",

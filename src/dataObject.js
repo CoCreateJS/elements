@@ -3,7 +3,7 @@ import { getAttributes, checkValue, setAttributeNames } from "@cocreate/utils";
 const attributes = {
     host: "host",
     organizationId: "organizationId",
-    apikey: "apikey",
+    apikey: "apiKey",
     storage: "storage",
     database: "database",
     array: "array",
