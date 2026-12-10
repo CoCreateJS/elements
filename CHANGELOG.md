@@ -1,3 +1,15 @@
+# [3.1.0](https://github.com/CoCreateJS/elements/compare/v3.0.0...v3.1.0) (2026-12-10)
+
+
+### Bug Fixes
+
+* update dependencies and release automation ([d741f39](https://github.com/CoCreateJS/elements/commit/d741f39a0353a3ceb692d89a7f98548b9933a3a6))
+
+
+### Features
+
+* **render:** append paginated data to templates ([bdd840d](https://github.com/CoCreateJS/elements/commit/bdd840d668612c9e14f8334400cdb1a9cddaf250))
+
 # [3.0.0](https://github.com/CoCreateJS/elements/compare/v2.0.2...v3.0.0) (2026-12-04)
 
 
