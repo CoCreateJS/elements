@@ -20,7 +20,7 @@ async function setup(options = {}) {
         for (const [key, value] of Object.entries(dependencies[name])) this.setExport(key, value);
     }, { context }));
     await module.evaluate();
-    return Object.assign(module.namespace.initialize, { actions });
+    return Object.assign(module.namespace.initialize, { actions, observers });
 }
 
 function fixture(prefix = '') {
@@ -113,6 +113,48 @@ test('named namespaces and envelope keys can be collected together or separately
     await form.setData({ stripe: { amount: 99 }, ai: { prompt: 'updated' } }, 'stripe');
     assert.equal(amount.value, 99);
     assert.equal(prompt.value, 'hello');
+});
+
+test('dynamic namespaces reuse owned methods and resolve current fields', async () => {
+    const initialize = await setup();
+    const { form, field, attributes } = fixture('stripe');
+    const amount = field(null, 42, { 'stripe-key': 'amount' });
+    const prompt = field(null, 'hello', { 'ai-key': 'prompt' });
+    const plain = field('name', 'Acme');
+    const save = form.save = async () => {};
+    initialize(form);
+    const read = form.getData, write = form.setData;
+    const change = value => {
+        attributes['data-key'] = value;
+        initialize.observers.find(observer => observer.name === 'dataKeyAttributes').callback({ target: form });
+        assert.equal(form.getData, read);
+        assert.equal(form.setData, write);
+        assert.equal(form.save, save);
+    };
+    assert.deepEqual(JSON.parse(JSON.stringify(await read.call(form))), { stripe: { amount: 42 } });
+    change('ai');
+    assert.deepEqual(JSON.parse(JSON.stringify(await form.getData())), { ai: { prompt: 'hello' } });
+    await form.setData({ stripe: { amount: 99 }, ai: { prompt: 'updated' } });
+    assert.equal(amount.value, 42);
+    assert.equal(prompt.value, 'updated');
+    change('["stripe","ai"]');
+    assert.deepEqual(JSON.parse(JSON.stringify(await form.getData())), {
+        stripe: { amount: 42 }, ai: { prompt: 'updated' }
+    });
+    change('');
+    assert.deepEqual(JSON.parse(JSON.stringify(await form.getData())), { name: 'Acme' });
+    await form.setData({ name: 'New' });
+    assert.equal(plain.value, 'New');
+    delete attributes['data-key'];
+    initialize.observers.find(observer => observer.name === 'dataKeyAttributes').callback({ target: form });
+    assert.equal(form.getData, undefined);
+    assert.equal(form.setData, undefined);
+    assert.equal(form.save, save);
+    attributes['data-key'] = 'stripe';
+    initialize.observers.find(observer => observer.name === 'dataKeyAddedNodes').callback({ target: form });
+    assert.equal(form.getData, read);
+    assert.equal(form.setData, write);
+    assert.deepEqual(JSON.parse(JSON.stringify(await form.getData())), { stripe: { amount: 42 } });
 });
 
 test('whole-object assignment and unsafe paths', async () => {
