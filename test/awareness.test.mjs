@@ -46,7 +46,7 @@ const moduleSources = {
     `,
     "@cocreate/utils": `
         export { getData } from ${JSON.stringify(getDataUrl)};
-        export const getValueFromObject = (value, key) => key.split('.').reduce((v, k) => v?.[k], value);
+        export { getValueFromObject } from ${JSON.stringify(new URL("../object/getValueFromObject.js", getDataUrl).href)};
         export const queryElements = ({ element }) => element.filterTargets ?? [element];
         export function setAttributeNames(attributes) {
             Object.assign(window.CoCreateConfig.attributes, attributes);
@@ -61,6 +61,7 @@ const moduleSources = {
             return result;
         }
     `,
+    "@cocreate/evaluate": "export const evaluateSync = options => globalThis.awarenessTest.evaluate?.(options) ?? options.executeAST;",
     "@cocreate/element-prototype": "export default {}"
 };
 const hooks = registerHooks({
@@ -620,6 +621,86 @@ test("isolated leaf awareness contract", async t => {
                 execute: "db.storage.update", storage: [{ uuid: "storage-id", "$rename.firstName": "first.name" }]
             });
             assert.deepEqual(cached.storage, [{ uuid: "storage-id" }]);
+        } finally { remove(target); }
+    });
+
+    await t.test("unresolved operator bindings preserve their values; document and response bindings resolve from scope", async () => {
+        const keys = ["$inc.balance", "balance", "roles[0]", "roles.$length", "{}", "$object", "$object[0].balance",
+            "$data", "$data.execute", "$length", "$record.balance"];
+        const fields = keys.map(key => new Element("span", { key, save: "false" }));
+        fields[0].attributes.save = "true";
+        fields[0].value = 1;
+        const owner = new Element("form", { array: "contacts", object: "resolution-id" }, fields);
+        const previous = execute;
+        const record = { uuid: "resolution-id", balance: 500, roles: ["admin", "developer"] };
+        execute = async payload => ({ ...payload, success: true, object: [record] });
+        globalThis.awarenessTest.evaluate = ({ executeAST, sandbox }) =>
+            executeAST === "$record.balance" ? sandbox.record.balance : executeAST;
+        try {
+            initialize(owner);
+            for (const field of fields) initialize(field);
+            await settle();
+            assert.equal(fields[0].value, 1);
+            assert.equal(fields[1].value, 500);
+            assert.equal(fields[2].value, "admin");
+            assert.equal(fields[3].value, 2);
+            assert.deepEqual(fields[4].value, record);
+            assert.deepEqual(fields[5].value, [record]);
+            assert.equal(fields[6].value, 500);
+            assert.equal(fields[7].value.execute, "db.object.read");
+            assert.equal(fields[8].value, "db.object.read");
+            assert.equal(fields[9].value, 1);
+            assert.equal(fields[10].value, 500);
+            await emit("awareness.resolution-id", { success: true, execute: "db.object.update", array: "contacts",
+                object: [{ ...record, balance: 501 }, { uuid: "another", balance: 999 }] });
+            assert.equal(fields[0].value, 1);
+            assert.equal(fields[1].value, 501);
+            assert.equal(fields[6].value, 501);
+            assert.equal(fields[8].value, "db.object.update");
+            assert.equal(fields[9].value, 1);
+            await fields[0].save();
+            assert.deepEqual(requests.at(-1).object, [{ uuid: "resolution-id", "$inc.balance": 1 }]);
+        } finally {
+            delete globalThis.awarenessTest.evaluate;
+            for (const field of fields) remove(field);
+            remove(owner); execute = previous;
+        }
+    });
+
+    await t.test("filtered reads preserve unresolved values, flatten arrays and resolve totals against the loaded window", async () => {
+        const keys = ["$inc.balance", "$sum.balance", "$length", "roles", "$data.filter.count", "$object[1].balance"];
+        const targets = keys.map(key => new Element("span", { array: "contacts", object: "", key, "filter-limit": "2" }));
+        targets[0].value = 1;
+        const previous = execute;
+        const records = [{ uuid: "a", balance: 3, roles: ["admin"] }, { uuid: "b", balance: 4, roles: ["developer"] }];
+        execute = async payload => ({ ...payload, success: true, object: records,
+            filter: { ...payload.filter, startingIndex: 0, index: 2, count: 10 } });
+        try {
+            for (const target of targets) await initialize(target);
+            await settle();
+            assert.equal(targets[0].value, 1);
+            assert.equal(targets[1].value, 7);
+            assert.equal(targets[2].value, 2);
+            assert.deepEqual(targets[3].value, ["admin", "developer"]);
+            assert.equal(targets[4].value, 10);
+            assert.equal(targets[5].value, 4);
+        } finally { for (const target of targets) remove(target); execute = previous; }
+    });
+
+    await t.test("whole-document writes merge fields without letting a value override the target UUID", async () => {
+        const target = new Element("textarea", { array: "contacts", object: "", key: "{}" });
+        try {
+            initialize(target);
+            target.value = { uuid: "untrusted", name: "Frankie", "address.country": "Costa Rica" };
+            const before = requests.length;
+            await target.save();
+            const create = requests.slice(before).find(request => request.execute === "db.object.create");
+            assert.deepEqual(create.object, [{ name: "Frankie", address: { country: "Costa Rica" } }]);
+            await settle();
+            const uuid = target.getAttribute("object");
+            target.value = { uuid: "untrusted", "address.country": "Panama" };
+            await target.save();
+            assert.deepEqual(requests.at(-1).object, [{ uuid, "address.country": "Panama" }]);
         } finally { remove(target); }
     });
 

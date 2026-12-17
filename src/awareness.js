@@ -2,6 +2,7 @@
 import Observer from "@cocreate/observer";
 import { on, off } from "@cocreate/events/core";
 import filter from "@cocreate/filter";
+import { evaluateSync } from "@cocreate/evaluate";
 import { getAttributes, getData, getValueFromObject, queryElements } from "@cocreate/utils";
 import "@cocreate/element-prototype";
 import { attributes } from "./attributes.js";
@@ -84,6 +85,52 @@ function fields(form) {
         element.isConnected && element[stateKey]?.binding.owner === form && !element[stateKey].binding.filtered);
 }
 
+// The established Elements key conventions select a record, a result list,
+// or its response envelope. Delegate path lookup and expression evaluation
+// to existing utilities; an unresolved expression is not an empty value.
+function resolveValue(element, response, binding, records, filtered = false) {
+    const { key, type } = binding;
+    const record = records[0];
+    if (!key) return;
+    if (key === "{}") return record;
+    if (key === "$length") return records.length;
+    if (key === "$data") return response;
+    if (key.startsWith("$data.") || key.startsWith("$data["))
+        return getValueFromObject({ data: response }, key.slice(1));
+    const collection = "$" + type;
+    if (key === collection) return records;
+    if (key.startsWith(collection + ".") || key.startsWith(collection + "["))
+        return getValueFromObject({ [type]: records }, key.slice(1));
+    if (key.endsWith(".$length")) {
+        const value = getValueFromObject(record, key.slice(0, -8));
+        return typeof value?.length === "number" ? value.length : 0;
+    }
+    if (filtered && key.startsWith("$sum.")) {
+        const path = key.slice(5);
+        return records.reduce((sum, item) => {
+            const value = getValueFromObject(item, path);
+            return sum + (typeof value === "number" ? value : 0);
+        }, 0);
+    }
+    if (key.startsWith("$")) {
+        const value = evaluateSync({ executeAST: key, node: element, sandbox: { record, records, response } });
+        return value === key ? undefined : value;
+    }
+    if (!filtered) return getValueFromObject(record, key);
+
+    const values = [];
+    let scalar = false, matched = false;
+    for (const item of records) {
+        const value = getValueFromObject(item, key);
+        if (value === undefined) continue;
+        matched = true;
+        if (Array.isArray(value)) values.push(...value);
+        else { scalar = true; values.push(value); }
+    }
+    if (!matched && records.length) return;
+    return scalar && values.length === 1 ? values[0] : values;
+}
+
 async function setValue(element, response, state) {
     if (!state || !element.isConnected || element[stateKey] !== state ||
         response?.success !== true) return;
@@ -96,8 +143,10 @@ async function setValue(element, response, state) {
     }
     const record = Array.isArray(response[type]) && response[type].find(record => record.uuid === uuid);
     if (!record || !key) return;
-    // Element Prototype marks these input/change events with detail.skip.
-    await element.setValue(getValueFromObject(record, key) ?? "", true);
+    const value = resolveValue(element, response, binding, [record]);
+    // Unmatched keys (including native write instructions) leave the value
+    // unchanged. Element Prototype marks programmatic changes with detail.skip.
+    if (value !== undefined) await element.setValue(value, true);
 }
 
 function validFilter(value) {
@@ -215,9 +264,8 @@ async function applyFilteredResponse(element, state, response, query, mode, vers
     } else if (binding.key) {
         if (binding.uuid) await setValue(element, accumulated, state);
         else {
-            const values = binding.key === "$length" ? records.length :
-                records.map(record => getValueFromObject(record, binding.key)).filter(value => value !== undefined);
-            await element.setValue(Array.isArray(values) && values.length === 1 ? values[0] : values, true);
+            const value = resolveValue(element, accumulated, binding, records, true);
+            if (value !== undefined) await element.setValue(value, true);
         }
     }
     if (element[stateKey] !== state || state.readVersion !== version || !element.isConnected) return;
@@ -305,6 +353,9 @@ async function saveData(element, state, ownerState) {
         const field = target[stateKey];
         const key = field?.binding.key;
         return field?.binding.save && key && (uuid || !key.startsWith("$")) &&
+            key !== "$data" && !key.startsWith("$data.") && !key.startsWith("$data[") &&
+            key !== "$" + type && !key.startsWith("$" + type + ".") && !key.startsWith("$" + type + "[") &&
+            key !== "$length" && !key.endsWith(".$length") && !key.startsWith("$sum.") &&
             !key.split(/[.\[\]]/).some(part => ["uuid", "__proto__", "constructor", "prototype"].includes(part));
     });
     const snapshots = targets.map(target => ({ target, state: target[stateKey] }));
@@ -312,7 +363,13 @@ async function saveData(element, state, ownerState) {
     if (element[stateKey] !== state || owner[stateKey] !== ownerState || !element.isConnected ||
         snapshots.some(({ target, state }) => !target.isConnected || target[stateKey] !== state ||
             target.getAttribute("key") !== state.binding.key) ||
-        !values || !Object.keys(values).length) return;
+        !values) return;
+    // Whole-document values may include their displayed UUID; the initialized
+    // binding alone owns the target identity (including UUID assignment on create).
+    for (const key of Object.keys(values))
+        if (key.split(/[.\[\]]/).some(part => ["uuid", "__proto__", "constructor", "prototype"].includes(part)))
+            delete values[key];
+    if (!Object.keys(values).length) return;
 
     // Repeated [] form fields collect an array in Utils. DB's $each appends
     // its members rather than pushing the array itself as a single value.
@@ -582,3 +639,4 @@ Observer.init([
 
 for (const element of document.querySelectorAll(selector)) initialize(element);
 for (const element of document.querySelectorAll(filterSelector)) initializeFilterControl(element);
+
