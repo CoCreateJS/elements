@@ -850,6 +850,62 @@ test("isolated leaf awareness contract", async t => {
         } finally { remove(target); }
     });
 
+    await t.test("late read cannot overwrite a replacement resource binding", async () => {
+        const target = new Element("input", { array: "contacts", object: "old-read", key: "name" });
+        const previous = execute;
+        let release;
+        const pending = new Promise(resolve => { release = resolve; });
+        execute = async payload => {
+            if (payload.object?.[0]?.uuid === "old-read") await pending;
+            return { ...payload, success: true, object: [{ uuid: payload.object[0].uuid,
+                name: payload.object[0].uuid === "old-read" ? "Old" : "New" }] };
+        };
+        try {
+            initialize(target);
+            await settle();
+            assert.ok(requests.some(request => request.object?.[0]?.uuid === "old-read"));
+            target.attributes.object = "new-read";
+            mutate("awarenessAttributes", target);
+            await settle();
+            assert.equal(target.value, "New");
+            release();
+            await settle();
+            assert.equal(target.value, "New");
+            assert.equal(listeners.has("awareness.old-read"), false);
+        } finally { release(); remove(target); execute = previous; }
+    });
+
+    await t.test("concurrent saves of a new form share one creation", async () => {
+        const field = new Element("input", { key: "name" });
+        const owner = new Element("form", { array: "contacts", object: "" }, [field]);
+        const previous = execute;
+        let release;
+        const pending = new Promise(resolve => { release = resolve; });
+        execute = async payload => {
+            if (payload.execute === "db.object.create") {
+                await pending;
+                return { ...payload, success: true, object: [{ ...payload.object[0], uuid: "concurrent-create" }] };
+            }
+            return previous(payload);
+        };
+        try {
+            initialize(owner);
+            initialize(field);
+            field.value = "Concurrent";
+            const before = requests.length;
+            const first = owner.save();
+            const second = field.save();
+            await settle();
+            assert.equal(requests.slice(before).filter(request => request.execute === "db.object.create").length, 1);
+            release();
+            const results = await Promise.all([first, second]);
+            assert.ok(results.every(result => result?.success === true));
+            assert.equal(owner.getAttribute("object"), "concurrent-create");
+            await settle();
+            assert.equal(requests.slice(before).filter(request => request.execute === "db.object.create").length, 1);
+        } finally { release(); remove(field); remove(owner); execute = previous; }
+    });
+
     await t.test("attribute removal and DB disable clean up", async () => {
         delete standalone.attributes.key;
         mutate("awarenessAttributes", standalone);
