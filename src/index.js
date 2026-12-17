@@ -21,211 +21,23 @@
  * you must obtain a commercial license from CoCreate LLC.
  * For details, visit <https://CoCreateJS.com/licenses/> or contact us at sales@CoCreateJS.com.
  */
-import {
-    getAttributes
-} from "@cocreate/utils";
-import Observer from "@cocreate/observer";
-import "./iframeHandler.js";
-import "./data-key.js";
-import { formSelector } from "./formSelectors.js";
+import { getAttributes } from "@cocreate/utils";
+import * as awareness from "./awareness.js";
+import * as dataKey from "./data-key.js";
+import * as formHandler from "./formHandler.js";
+import * as iframeHandler from "./iframeHandler.js";
+import * as hrefHandler from "./hrefHandler.js";
 
+const { reset } = formHandler;
 
-let hrefHandlerLoading;
-let formHandlerLoading;
-
-const hrefSelector = "[href], [target]";
-
-function loadHrefHandler() {
-    if (!hrefHandlerLoading) {
-        hrefHandlerLoading = import(/* webpackChunkName: "elements-href-handler" */ "./hrefHandler.js")
-            .catch(error => {
-                hrefHandlerLoading = undefined;
-                throw error;
-            });
-    }
-    hrefHandlerLoading.catch(error => console.error("CoCreate: unable to load href handler.", error));
-}
-
-function loadFormHandler() {
-    if (!formHandlerLoading) {
-        formHandlerLoading = import(/* webpackChunkName: "elements-form-handler" */ "./formHandler.js")
-            .catch(error => {
-                formHandlerLoading = undefined;
-                throw error;
-            });
-    }
-    return formHandlerLoading;
-}
-
-function initializeFormHandler() {
-    loadFormHandler().catch(error => console.error("CoCreate: unable to load form handler.", error));
-}
-
-Observer.init([
-    {
-        name: "CoCreateElementsHrefLoaderAddedNodes",
-        types: ["addedNodes"],
-        selector: hrefSelector,
-        callback: loadHrefHandler
-    },
-    {
-        name: "CoCreateElementsHrefLoaderAttributes",
-        types: ["attributes"],
-        attributeFilter: ["href", "target"],
-        selector: hrefSelector,
-        callback: loadHrefHandler
-    },
-    {
-        name: "CoCreateElementsActionLoaderAddedNodes",
-        types: ["addedNodes"],
-        selector: "[actions]",
-        callback: mutation => loadActionHandler(mutation.target)
-    },
-    {
-        name: "CoCreateElementsActionLoaderAttributes",
-        types: ["attributes"],
-        attributeFilter: ["actions"],
-        selector: "[actions]",
-        callback: mutation => loadActionHandler(mutation.target)
-    },
-    {
-        name: "CoCreateElementsFormLoader",
-        types: ["addedNodes"],
-        selector: formSelector,
-        callback: initializeFormHandler
-    }
-]);
-
-function loadActionHandler(element) {
-    const actions = (element.getAttribute("actions") || "").split(",");
-    for (const action of actions) {
-        const name = action.trim().split("(", 1)[0].trim();
-        if (name === "reset") initializeFormHandler();
-        if (name === "disableHref" || name === "enableHref") loadHrefHandler();
-    }
-}
-
-document.querySelectorAll("[actions]").forEach(loadActionHandler);
-if (document.querySelector(hrefSelector)) loadHrefHandler();
-if (document.querySelector(formSelector)) initializeFormHandler();
-
-/**
- *
- * @public
- * @environment client
- */
-export function reset(action) {
-    return loadFormHandler().then(module => module.reset(action));
-}
+export { awareness, dataKey, formHandler, iframeHandler, hrefHandler, reset, getAttributes };
 
 export default {
-    /**
-     *
- * @public
- * @environment client
- */
+    awareness,
+    dataKey,
+    formHandler,
+    iframeHandler,
+    hrefHandler,
     reset,
-    /**
-     *
- * @public
- * @environment client
- */
     getAttributes
 };
-
-/**
- *
- * @name actions
- * @kind attribute
- * @environment client
- */
-
-/**
- *
- * @name array
- * @kind attribute
- * @environment client
- */
-
-/**
- *
- * @name database
- * @kind attribute
- * @environment client
- */
-
-/**
- *
- * @name href
- * @kind attribute
- * @environment client
- */
-
-/**
- *
- * @name render-json
- * @kind attribute
- * @environment client
- */
-
-/**
- *
- * @name source
- * @kind attribute
- * @environment client
- */
-
-/**
- *
- * @name src
- * @kind attribute
- * @environment client
- */
-
-/**
- *
- * @name storage
- * @kind attribute
- * @environment client
- */
-
-/**
- *
- * @name stream
- * @kind attribute
- * @environment client
- */
-
-/**
- *
- * @name target
- * @kind attribute
- * @environment client
- */
-
-/**
- * Fetch content into any html element by using html5 attributes to query data stored in CoCreate headless CMS. If data is changed it will instantly reflect in html tags as changes are broadcasted in realtime
- *
- * @module elements
- * @environment client
- */
-
-/**
- * Declarative selectors recognized by this module.
- *
- * @name declarative-selectors
- * @kind member
- * @selectors
- * @environment client
- * @example
- * ```json
- * [
- *   "[actions]",
- *   "iframe",
- *   "[href], [target]",
- *   "[storage], [database], [array], [render-json]",
- *   "img, [src], [source], [stream]",
- *   "form, fieldset"
- * ]
- * ```
- */
