@@ -44,7 +44,6 @@ let valueQueryHandlerLoading;
 const socketSelectors = [socketOnSelector, socketStatusSelector, socketActionSelector].join(", ");
 
 const hrefSelector = "[href], [target]";
-const dataSelector = "[storage], [database], [array], [render-json]";
 
 function loadHrefHandler() {
     if (!hrefHandlerLoading) {
@@ -56,15 +55,6 @@ function loadHrefHandler() {
     }
     hrefHandlerLoading.catch(error => console.error("CoCreate: unable to load href handler.", error));
 }
-
-function loadDataHandler() {
-    return Promise.reject(new Error("Legacy data handler removed during revision."));
-}
-
-function initializeDataHandler() {
-    loadDataHandler().catch(error => console.error("CoCreate: unable to load data handler.", error));
-}
-
 
 function loadValueQueryHandler() {
     if (!valueQueryHandlerLoading) {
@@ -130,19 +120,6 @@ Observer.init([
         callback: loadHrefHandler
     },
     {
-        name: "CoCreateElementsDataLoaderAddedNodes",
-        types: ["addedNodes"],
-        selector: dataSelector,
-        callback: initializeDataHandler
-    },
-    {
-        name: "CoCreateElementsDataLoaderAttributes",
-        types: ["attributes"],
-        attributeFilter: ["storage", "database", "array", "render-json"],
-        selector: dataSelector,
-        callback: initializeDataHandler
-    },
-    {
         name: "CoCreateElementsActionLoaderAddedNodes",
         types: ["addedNodes"],
         selector: "[actions]",
@@ -193,7 +170,6 @@ function loadActionHandler(element) {
     const actions = (element.getAttribute("actions") || "").split(",");
     for (const action of actions) {
         const name = action.trim().split("(", 1)[0].trim();
-        if (name === "save" || name === "delete") initializeDataHandler();
         if (name === "reset") initializeFormHandler();
         if (name === "disableHref" || name === "enableHref") loadHrefHandler();
     }
@@ -201,43 +177,9 @@ function loadActionHandler(element) {
 
 document.querySelectorAll("[actions]").forEach(loadActionHandler);
 if (document.querySelector(hrefSelector)) loadHrefHandler();
-if (document.querySelector(dataSelector)) initializeDataHandler();
 document.querySelectorAll(socketSelectors).forEach(loadSocketHandler);
 if (document.querySelector(formSelector)) initializeFormHandler();
 if (document.querySelector(valueQuerySelector)) loadValueQueryHandler();
-
-// Preserve the asynchronous public APIs while loading their implementation on demand.
-const callDataHandler = (name, args) => loadDataHandler().then(module => module[name](...args));
-/**
- *
- * @public
- * @environment client
- */
-const init = (...args) => callDataHandler("init", args);
-/**
- *
- * @public
- * @environment client
- */
-const read = (...args) => callDataHandler("read", args);
-/**
- *
- * @public
- * @environment client
- */
-const save = (...args) => callDataHandler("save", args);
-/**
- *
- * @public
- * @environment client
- */
-const getData = (...args) => callDataHandler("getData", args);
-/**
- *
- * @public
- * @environment client
- */
-const setDataType = (...args) => callDataHandler("setDataType", args);
 
 /**
  *
@@ -249,10 +191,6 @@ export function reset(action) {
 }
 
 export default {
-    init,
-    read,
-    save,
-    getData,
     /**
      *
  * @public
@@ -288,8 +226,7 @@ export default {
  * @public
  * @environment client
  */
-    getAttributes,
-    setDataType
+    getAttributes
 };
 
 /**
