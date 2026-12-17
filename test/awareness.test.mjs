@@ -258,6 +258,32 @@ test("isolated leaf awareness contract", async t => {
         assert.equal(updateCount(), count);
     });
 
+    await t.test("awareness delivers matching resolved records without changing unmatched fields", async () => {
+        const name = new Element("input", { array: "contacts", object: "update-target", key: "name" });
+        const city = new Element("input", { array: "contacts", object: "update-target", key: "profile.city" });
+        try {
+            initialize(name);
+            initialize(city);
+            await settle();
+            name.value = "local edit";
+            city.value = "Lima";
+            const response = { success: true, execute: "db.object.update", array: "contacts",
+                object: [{ uuid: "other", profile: { city: "Rome" } },
+                    { uuid: "update-target", profile: { city: "Paris" } }] };
+            const original = JSON.stringify(response);
+            const count = updateCount();
+            await emit("awareness.update-target", response);
+            assert.equal(name.value, "local edit");
+            assert.equal(city.value, "Paris");
+            assert.equal(JSON.stringify(response), original);
+            await emit("awareness.update-target", { ...response,
+                object: [{ uuid: "update-target", name: "" }] });
+            assert.equal(name.value, "");
+            assert.equal(city.value, "Paris");
+            assert.equal(updateCount(), count);
+        } finally { remove(name); remove(city); }
+    });
+
     await t.test("form resource mutation rebinds children and coalesces reads", async () => {
         const count = readCount();
         form.attributes.object = "four";
