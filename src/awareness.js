@@ -417,6 +417,9 @@ function initializeRealtime(element) {
     const state = element[stateKey];
     if (!state) return;
     state.realtime = enabled(element.getAttribute("realtime"));
+    const crdt = enabled(element.getAttribute("crdt"));
+    // CRUD establishes identity; CRDT owns subsequent collaborative input.
+    if (crdt && state.binding.type === "object" && state.binding.uuid) return;
     if (!state.binding.isForm && (!state.binding.filtered || state.binding.uuid) && state.realtime)
         element.addEventListener("input", realtime);
 }
@@ -607,7 +610,7 @@ Observer.init([
         name: "awarenessAttributes",
         types: ["attributes"],
         // No selector: attribute removals must also tear down subscriptions.
-        attributeFilter: Object.keys(attributes).filter(name => name !== "realtime"),
+        attributeFilter: Object.keys(attributes).filter(name => !["realtime", "crdt"].includes(name)),
         callback: ({ target }) => {
             if (target.matches(selector) || target[stateKey] || target[filterSetupKey]) initialize(target);
             if (target.matches("form"))
@@ -632,7 +635,7 @@ Observer.init([
     {
         name: "awarenessRealtime",
         types: ["attributes"],
-        attributeFilter: ["realtime"],
+        attributeFilter: ["realtime", "crdt"],
         selector: "[key]",
         callback: ({ target }) => initializeRealtime(target)
     }
