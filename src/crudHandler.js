@@ -6,7 +6,6 @@ import {
 import Actions from "@cocreate/actions";
 
 import { elements, keys, debounce } from "./mapRegistry.js";
-import { getDataObject } from "./getDataHandler.js";
 import { setData, setDataType } from "./setDataHandler.js";
 
 /**
@@ -243,47 +242,18 @@ Actions.init([
         name: "save",
         endEvent: "saved",
         callback: async (action) => {
-            if (action.element.hasAttribute("save-query")) {
-                const targets = queryElements({
-                    element: action.element,
-                    prefix: "save-"
-                });
-
-                if (!targets.length) {
-                    action.abort({
-                        code: "save-target-not-found",
-                        message: "The save target could not be found.",
-                        selector: action.element.attributes.getNamedItem("save-query")?.value
-                    });
-                    return;
-                }
-
-                try {
-                    const result = [];
-                    for (const target of targets) {
-                        result.push(await save(target));
-                    }
-                    action.end({ result });
-                } catch (error) {
-                    action.abort({
-                        code: "save-failed",
-                        message: "Unable to save the form.",
-                        cause: error
-                    });
-                    console.error("Save action failed:", error);
-                }
-                return;
-            }
+            const targets = action.element.hasAttribute("save-query")
+                ? queryElements({ element: action.element, prefix: "save-" })
+                : [action.form || action.element.closest("form")].filter(Boolean);
 
             try {
-                await save(action.form || action.element, action);
+                if (!targets.length) throw new Error("Save target not found.");
+                const result = [];
+                for (const target of targets)
+                    result.push(await target.save());
+                action.end({ result });
             } catch (error) {
-                action.abort({
-                    code: "save-failed",
-                    message: "Unable to save the form.",
-                    cause: error
-                });
-                console.error("Save action failed:", error);
+                action.abort({ code: "save-failed", message: error.message, cause: error });
             }
         }
     },
@@ -291,72 +261,18 @@ Actions.init([
         name: "delete",
         endEvent: "deleted",
         callback: async (action) => {
-            let elements = [];
-            if (action.element.hasAttribute("delete-query")) {
-                elements = queryElements({
-                    element: action.element,
-                    prefix: "delete-"
-                });
-            } else {
-                elements = [action.element];
-            }
+            const targets = action.element.hasAttribute("delete-query")
+                ? queryElements({ element: action.element, prefix: "delete-" })
+                : [action.element];
 
-            const groups = new Map();
-            for (let i = 0; i < elements.length; i++) {
-                const data = getDataObject(elements[i]);
-                if (!data) continue;
-                data.execute = "db." + data.type + ".delete";
-
-                if (
-                    data.type === "object" &&
-                    typeof data[data.type] === "string"
-                )
-                    data[data.type] = { _id: data[data.type] };
-
-                if (data.type !== "object") {
-                    groups.set(Symbol(), data);
-                    continue;
-                }
-
-                const groupKey = JSON.stringify({
-                    storage: data.storage || "",
-                    database: data.database || "",
-                    array: data.array
-                });
-                const objects = Array.isArray(data.object)
-                    ? data.object
-                    : [data.object];
-                let group = groups.get(groupKey);
-
-                if (!group) {
-                    group = {
-                        ...data,
-                        object: [],
-                        objectIds: new Set()
-                    };
-                    groups.set(groupKey, group);
-                }
-
-                for (const object of objects) {
-                    if (!object || !object._id || group.objectIds.has(object._id))
-                        continue;
-                    group.objectIds.add(object._id);
-                    group.object.push({ _id: object._id });
-                }
-            }
-
-            for (const data of groups.values()) {
-                if (data.objectIds) {
-                    delete data.objectIds;
-                    if (!data.object.length) continue;
-                }
-
-                let response = await window.CoCreate.db.execute(data);
-                action.element.dispatchEvent(
-                    new CustomEvent("deleted", {
-                        detail: response
-                    })
-                );
+            try {
+                if (!targets.length) throw new Error("Delete target not found.");
+                const result = [];
+                for (const target of targets)
+                    result.push(await target.delete());
+                action.end({ result });
+            } catch (error) {
+                action.abort({ code: "delete-failed", message: error.message, cause: error });
             }
         }
     }
