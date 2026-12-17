@@ -25,7 +25,7 @@ Attribute extraction uses CoCreate Utils' existing `getAttributes(element)` and 
 
 The target's nonempty attribute value is its UUID, not a logical name selector; its upstream scope attributes remain logical names. Reads use `db.<type>.read`. Saves use `db.<type>.update` when the target has a UUID, otherwise `db.<type>.create` when its attribute is explicitly empty. An empty target without an active filter does not auto-read or subscribe. A successful create adopts its returned UUID on the resource owner and reinitializes, so subsequent saves are updates. Concurrent initial creates of the same resource share the pending request; overlapping input values are not replayed yet.
 
-Field writes use the key as an update path. Explicit broadcast options are forwarded as booleans. `upsert: true` is included only on an update with explicit `upsert="true"`; an empty identity still creates. Responses must have `success: true` and a record array under the targeted type.
+Field writes delegate value collection to Utils `getData({ elements, normalize: !uuid })`. The initialized resource identity and envelope remain separate: `data[type] = [{ ...values, ...data[type][0] }]`. Form-owned targets are explicitly selected, `save="false"` and Utils' `get-data="false"` exclude fields, and the binding is rechecked after asynchronous collection. Creates generate nested objects; updates preserve dotted keys and native operator keys. Repeated plain `[]` fields become a DB `$each` update so individually collected values are appended, not stored as one nested array. Native operators are not executed by Elements and are collected on updates only. The UUID remains owned by the binding. Explicit broadcast options are forwarded as booleans. `upsert: true` is included only on an update with explicit `upsert="true"`; an empty identity still creates. Responses must have `success: true` and a record array under the targeted type.
 
 The proposed exact event name is `awareness.<resource UUID>`. The event contains the successful DB response with the changed record. Each field on an existing resource resolves its own key from that record.
 
@@ -53,9 +53,9 @@ The four-resource payload shape is the proposed Elements contract, validated aga
 
 - Activating the draft through the main Elements entry point and retiring legacy handlers.
 - DB Awareness event emission, endpoint alignment and full browser integration testing.
-- Delete actions, live DB completeness and pagination integration, projection, advanced filtered key expressions, changing/removing an external filter target selector after initialization, action registration and remaining legacy flags. Native operator passthrough is also still deferred.
+- Delete actions, live DB completeness and pagination integration, projection, advanced filtered key expressions, changing/removing an external filter target selector after initialization, action registration and remaining legacy flags. Live native operator and array-update integration testing remains deferred.
 - Ordering/conflict handling for overlapping real-time writes, replay of input during pending creation, and reconciliation with unsaved local edits.
 
 ## Focused tests
 
-Run `node --test test/awareness.test.mjs` on Node 24 or newer. These tests exercise the draft with DOM, Observer, Events and DB dependency doubles; they do not replace browser integration tests.
+Run `node --test test/awareness.test.mjs` on Node 24 or newer with the matching CoCreate Utils dev dependency installed. To test a sibling Utils checkout, set `COCREATE_GET_DATA_URL=file:///absolute/path/to/utils/src/modules/dom/getData.js`. These tests exercise the real shared getData implementation alongside DOM, Observer, Events and DB dependency doubles; they do not replace browser integration tests.

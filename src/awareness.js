@@ -2,7 +2,7 @@
 import Observer from "@cocreate/observer";
 import { on, off } from "@cocreate/events/core";
 import filter from "@cocreate/filter";
-import { getAttributes, getValueFromObject, queryElements } from "@cocreate/utils";
+import { getAttributes, getData, getValueFromObject, queryElements } from "@cocreate/utils";
 import "@cocreate/element-prototype";
 import { attributes } from "./attributes.js";
 
@@ -301,28 +301,32 @@ async function saveData(element, state, ownerState) {
     const { binding } = state;
     const { data: initializedData, type, uuid, owner } = binding;
     const { filter: readFilter, ...data } = initializedData;
-    const record = { ...data[type][0] };
-    const targets = binding.isForm ? fields(element) : [element];
-    for (const target of targets) {
+    const targets = (binding.isForm ? fields(element) : [element]).filter(target => {
         const field = target[stateKey];
-        if (!field?.binding.save) continue;
-        const key = field.binding.key;
-        if (!key || key.startsWith("$") ||
-            key.split(/[.\[\]]/).some(part => ["uuid", "__proto__", "constructor", "prototype"].includes(part)))
-            continue;
-        const value = await target.getValue();
-        if (target[stateKey] !== field || !target.isConnected) return;
-        if (value !== undefined) record[key] = value;
-    }
-    if (element[stateKey] !== state || owner[stateKey] !== ownerState ||
-        !element.isConnected || Object.keys(record).length === (uuid ? 1 : 0)) return;
-
-    const response = await window.CoCreate.db.execute({
-        ...data,
-        execute: `db.${type}.${uuid ? "update" : "create"}`,
-        ...(uuid && binding.upsert ? { upsert: true } : {}),
-        [type]: [record]
+        const key = field?.binding.key;
+        return field?.binding.save && key && (uuid || !key.startsWith("$")) &&
+            !key.split(/[.\[\]]/).some(part => ["uuid", "__proto__", "constructor", "prototype"].includes(part));
     });
+    const snapshots = targets.map(target => ({ target, state: target[stateKey] }));
+    const values = await getData({ elements: targets, normalize: !uuid });
+    if (element[stateKey] !== state || owner[stateKey] !== ownerState || !element.isConnected ||
+        snapshots.some(({ target, state }) => !target.isConnected || target[stateKey] !== state ||
+            target.getAttribute("key") !== state.binding.key) ||
+        !values || !Object.keys(values).length) return;
+
+    // Repeated [] form fields collect an array in Utils. DB's $each appends
+    // its members rather than pushing the array itself as a single value.
+    if (uuid) for (const key of Object.keys(values)) {
+        if (key.startsWith("$") || !key.endsWith("[]")) continue;
+        const path = "$each." + key.slice(0, -2);
+        if (Object.hasOwn(values, path)) return;
+        values[path] = values[key];
+        delete values[key];
+    }
+    data[type] = [{ ...values, ...data[type][0] }];
+    data.execute = `db.${type}.${uuid ? "update" : "create"}`;
+    if (uuid && binding.upsert) data.upsert = true;
+    const response = await window.CoCreate.db.execute(data);
 
     if (!uuid && response?.success === true && owner.isConnected &&
         owner[stateKey] === ownerState && owner.getAttribute(type) === "") {

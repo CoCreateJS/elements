@@ -7,6 +7,10 @@ import { test } from "node:test";
 const observers = [];
 const listeners = new Map();
 globalThis.awarenessTest = { observers, listeners, attributeReads: 0, filterReads: 0 };
+// Exercise the real Utils getData implementation while isolating the other
+// browser dependencies. The override supports testing sibling dev checkouts.
+const getDataUrl = process.env.COCREATE_GET_DATA_URL ??
+    new URL("./modules/dom/getData.js", import.meta.resolve("@cocreate/utils/browser")).href;
 const moduleSources = {
     "@cocreate/observer": "export default { init: configs => globalThis.awarenessTest.observers.push(...configs) }",
     "@cocreate/events/core": `
@@ -41,6 +45,7 @@ const moduleSources = {
         };
     `,
     "@cocreate/utils": `
+        export { getData } from ${JSON.stringify(getDataUrl)};
         export const getValueFromObject = (value, key) => key.split('.').reduce((v, k) => v?.[k], value);
         export const queryElements = ({ element }) => element.filterTargets ?? [element];
         export function setAttributeNames(attributes) {
@@ -565,6 +570,57 @@ test("isolated leaf awareness contract", async t => {
             await emit("awareness.pending-branch", { success: true, execute: "db.object.update" });
             assert.equal(target.data, data);
         } finally { remove(target); execute = previous; }
+    });
+
+    await t.test("shared getData builds nested creates and granular updates for the initialized resource", async () => {
+        const fields = [
+            new Element("input", { key: "address.country" }),
+            new Element("input", { key: "roles[]" }),
+            new Element("input", { key: "roles[]" }),
+            new Element("input", { key: "secret", save: "false" }),
+            new Element("input", { key: "hidden", "get-data": "false" }),
+            new Element("input", { key: "uuid" }),
+            new Element("input", { key: "$inc.balance" })
+        ];
+        const owner = new Element("form", { array: "contacts", object: "" }, fields);
+        try {
+            initialize(owner);
+            for (const field of fields) initialize(field);
+            await settle();
+            [fields[0].value, fields[1].value, fields[2].value, fields[3].value,
+                fields[4].value, fields[5].value, fields[6].value] =
+                ["Costa Rica", "admin", "developer", "secret", "hidden", "untrusted", 3];
+            const before = requests.length;
+            await owner.save();
+            const create = requests.slice(before).find(request => request.execute === "db.object.create");
+            assert.deepEqual(create.object, [{ address: { country: "Costa Rica" },
+                roles: ["admin", "developer"] }]);
+            await settle();
+            [fields[0].value, fields[1].value, fields[2].value, fields[3].value,
+                fields[4].value, fields[5].value, fields[6].value] =
+                ["Costa Rica", "admin", "developer", "secret", "hidden", "untrusted", 3];
+            await owner.save();
+            assert.equal(requests.at(-1).execute, "db.object.update");
+            assert.deepEqual(requests.at(-1).object, [{
+                uuid: owner.getAttribute("object"), "address.country": "Costa Rica",
+                "$each.roles": ["admin", "developer"], "$inc.balance": 3
+            }]);
+        } finally { for (const field of fields) remove(field); remove(owner); }
+    });
+
+    await t.test("one generic save handles resource metadata and native rename without changing the cached payload", async () => {
+        const target = new Element("input", { storage: "storage-id", key: "$rename.firstName" });
+        try {
+            initialize(target);
+            await settle();
+            target.value = "first.name";
+            const cached = target.awareness.binding.data;
+            await target.save();
+            assert.deepEqual(requests.at(-1), {
+                execute: "db.storage.update", storage: [{ uuid: "storage-id", "$rename.firstName": "first.name" }]
+            });
+            assert.deepEqual(cached.storage, [{ uuid: "storage-id" }]);
+        } finally { remove(target); }
     });
 
     await t.test("attribute removal and CRUD disable clean up", async () => {
