@@ -37,7 +37,6 @@ import { valueQuerySelector } from "./valueQuerySelector.js";
 import { elements, forms, keys, debounce } from "./mapRegistry.js"
 
 let hrefHandlerLoading;
-let dataHandlerLoading;
 let socketHandlerLoading;
 let formHandlerLoading;
 let iframeHandlerLoading;
@@ -66,14 +65,7 @@ function loadHrefHandler() {
 }
 
 function loadDataHandler() {
-    if (!dataHandlerLoading) {
-        dataHandlerLoading = import(/* webpackChunkName: "elements-data-handler" */ "./dataHandler.js")
-            .catch(error => {
-                dataHandlerLoading = undefined;
-                throw error;
-            });
-    }
-    return dataHandlerLoading;
+    return Promise.reject(new Error("Legacy data handler removed during revision."));
 }
 
 function initializeDataHandler() {
