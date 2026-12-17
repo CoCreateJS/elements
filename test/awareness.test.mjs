@@ -1125,6 +1125,41 @@ test("isolated leaf awareness contract", async t => {
         } finally { remove(target); execute = previous; }
     });
 
+    await t.test("save and delete actions abort on missing responses and rejected promises", async () => {
+        const previous = execute;
+        const failure = new Error("transport rejected");
+        try {
+            for (const name of ["save", "delete"]) {
+                const callback = actions.find(action => action.name === name).callback;
+                const button = new Element("button", { [name + "-query"]: "targets" });
+                const first = new Element("div", { array: "contacts", object: "failure-first" });
+                const second = new Element("div", { array: "files", object: "failure-second" });
+                button.filterTargets = [first, second];
+                for (const reject of [false, true]) {
+                    let calls = 0;
+                    const fail = async () => {
+                        calls++;
+                        if (reject) throw failure;
+                    };
+                    execute = fail;
+                    first.save = fail;
+                    second.save = fail;
+                    const aborted = [];
+                    let completed = 0;
+                    await callback({ element: button,
+                        abort: response => aborted.push(response),
+                        end: () => { completed++; } });
+                    assert.equal(calls, 1);
+                    assert.equal(completed, 0);
+                    assert.equal(aborted.length, 1);
+                    assert.equal(aborted[0].code, name + "-failed");
+                    assert.equal(aborted[0].message, reject ? failure.message : "No database response.");
+                    if (reject) assert.equal(aborted[0].cause, failure);
+                }
+            }
+        } finally { execute = previous; }
+    });
+
     await t.test("attribute removal and DB disable clean up", async () => {
         delete standalone.attributes.key;
         mutate("awarenessAttributes", standalone);
