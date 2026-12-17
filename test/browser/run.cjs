@@ -118,6 +118,29 @@ async function main() {
         await frame.locator("#inside").click();
         await page.waitForFunction(() => document.querySelector("#frame").clickedElement?.id === "inside");
 
+        // Reloading a frame clears interaction state and relays the new document once.
+        await page.evaluate(() => {
+            window.__frameClicks = [];
+            document.addEventListener("click", event => {
+                if (event.detail?.originalEvent)
+                    window.__frameClicks.push(event.detail.target.id);
+            });
+            document.querySelector("#frame").srcdoc = "<button id='replacement'>replacement</button>";
+        });
+        await frame.locator("#replacement").waitFor();
+        await page.waitForFunction(() => document.querySelector("#frame").clickedElement === null);
+        await frame.locator("#replacement").click();
+        await page.waitForFunction(() => document.querySelector("#frame").clickedElement?.id === "replacement");
+        assert.deepEqual(await page.evaluate(() => window.__frameClicks), ["replacement"]);
+
+        // An opaque sandboxed document is not accessible to the parent relay.
+        await page.setContent(`<iframe id="opaque" sandbox srcdoc="<button>opaque</button>"></iframe>
+          <button id="outside">outside</button>`);
+        await page.frameLocator("#opaque").locator("button").click();
+        assert.equal(await page.evaluate(() => document.querySelector("#opaque").contentDocument), null);
+        await page.locator("#outside").click();
+        assert.equal(await page.evaluate(() => document.clickedElement?.id), "outside");
+
         // Independent data-key namespaces work without a DB binding.
         await page.setContent(`<form id="data" data-key="stripe"><input stripe-key="$data.execute" value="stripe.charge"><input stripe-key="amount" value="42"></form>`);
         await page.waitForFunction(() => typeof document.querySelector("#data").getData === "function");
