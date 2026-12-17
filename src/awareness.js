@@ -415,19 +415,6 @@ function realtime(event) {
     element.save()?.catch(report);
 }
 
-// Coalesce form and field initialization in the same Observer batch.
-// This is transient per-element state, not a registry.
-function scheduleRead(element) {
-    const state = element[stateKey];
-    if (!state || (!state.binding.uuid && !validFilter(state.binding.data.filter)) || state.pending) return;
-    state.pending = true;
-    queueMicrotask(() => {
-        state.pending = false;
-        if (element[stateKey] === state && element.isConnected)
-            element.read()?.catch(report);
-    });
-}
-
 export function remove(element) {
     delete element[filterSetupKey];
     const state = element[stateKey];
@@ -571,7 +558,7 @@ function initializeBinding(element, binding) {
 
     if (binding.owner !== element && !binding.owner[stateKey])
         initialize(binding.owner);
-    scheduleRead(element);
+    element.read().catch(report);
 }
 
 // External filter controls may install getFilter on a target after the
