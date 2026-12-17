@@ -9,7 +9,7 @@ export const attributes = {
     array: "array",
     object: "object",
     key: "key",
-    crud: "isCrud",
+    db: "isDb",
     crdt: "isCrdt",
     realtime: "isRealtime",
     save: "isSave",
