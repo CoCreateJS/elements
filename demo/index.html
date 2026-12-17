@@ -1,200 +1,104 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-	<head>
-		<title>Elements | CoCreateJS</title>
-		<!-- CoCreate Favicon -->
-		<link
-			rel="icon"
-			type="image/png"
-			sizes="32x32"
-			href="../assets/favicon.ico" />
-		<link rel="manifest" href="/manifest.webmanifest" />
-	</head>
-	<body class="padding:20px">
-		<!-- Supports create and update of all crud types -->
-		<h2>Supports create and update of all crud types</h2>
-		<form realtime="false">
-			<input
-				placeholder="test"
-				array="test"
-				object="6465646af1e023c0aee760c2"
-				key="name" />
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Elements | CoCreateJS</title>
+    <style>
+        body { font: 16px/1.5 system-ui, sans-serif; max-width: 780px; margin: 2rem auto; padding: 0 1rem; }
+        section { border-top: 1px solid #ddd; padding: 1rem 0; }
+        label { display: block; margin: .5rem 0; }
+        input, button, textarea { font: inherit; padding: .4rem; }
+        pre { background: #f4f4f4; padding: 1rem; white-space: pre-wrap; }
+        iframe { width: 100%; border: 1px solid #ddd; height: 80px; }
+    </style>
+</head>
+<body>
+    <h1>CoCreate Elements</h1>
+    <p>Build this branch with <code>yarn build</code> and serve the repository over HTTP.
+        The independent examples require no database connection.</p>
 
-			<a actions="save">Save</a>
-		</form>
-		<form realtime="false">
-			<!-- creates a database -->
-			<input database key="name" />
-			<!-- updates a database -->
-			<input database="test" key="name" />
-			<!-- deletes a database -->
-			<input database="test" key="name" value="$delete" />
+    <section>
+        <h2>Independent data collection</h2>
+        <form id="profile" data-key="">
+            <label>Name <input key="name" value="Ada"></label>
+            <label>City <input key="profile.city" value="London"></label>
+            <label>Local only <input key="local" get-data="false" value="Not collected"></label>
+            <button type="button" id="read-profile">Collect</button>
+            <button type="button" id="write-profile">Assign</button>
+            <button type="reset">Reset</button>
+        </form>
+        <pre id="profile-output"></pre>
+    </section>
 
-			<!-- creates an array -->
-			<input array key="name" />
-			<!-- updates an array -->
-			<input array="test" key="name" />
-			<!-- deletes an array -->
-			<input array="test" key="name" value="$delete" />
+    <section>
+        <h2>Named namespaces and envelope properties</h2>
+        <form id="namespaces" data-key='["stripe","ai"]'>
+            <input type="hidden" stripe-key="$data.execute" value="stripe.charge">
+            <label>Amount <input stripe-key="amount" value="42"></label>
+            <label>Prompt <input ai-key="prompt" value="Hello"></label>
+            <button type="button" id="read-namespaces">Collect both</button>
+            <button type="button" id="read-stripe">Collect stripe</button>
+        </form>
+        <pre id="namespace-output"></pre>
+        <p>In an application with a configured transport, use <code>actions="send(stripe)"</code>
+            or <code>actions="emit(stripe)"</code> to dispatch a correlated request.
+            This standalone demo does not send payment requests.</p>
+    </section>
 
-			<!-- creates an index -->
-			<input array="test" index key="name" />
-			<!-- updates an index -->
-			<input array="test" index="test" key="name" />
-			<!-- deletes an index -->
-			<input array="test" index="test" key="name" value="$delete" />
+    <section>
+        <h2>Enter shortcut and reset</h2>
+        <form submit-query="#reset-fields">
+            <label>Editable <input key="name" value="Press Enter to clear"></label>
+            <label>Preserved <input key="context" reset="false" value="Keep this"></label>
+            <button id="reset-fields" type="button" actions="reset">Reset fields</button>
+        </form>
+    </section>
 
-			<!-- creates an object with key name -->
-			<input array="test" object key="name" />
-			<!-- updates an object keys value -->
-			<input array="test" object="6465646af1e023c0aee760c2" key="name" />
-			<!-- deletes an object key if the object key is primary the object will be deleted -->
-			<input
-				array="test"
-				object="6465646af1e023c0aee760c2"
-				key="_id"
-				value="$delete" />
+    <section>
+        <h2>Iframe interaction tracking</h2>
+        <iframe id="frame" title="Interaction example" srcdoc="<button id='inside'>Click inside the frame</button>"></iframe>
+        <p>Last clicked frame element: <output id="clicked">None</output></p>
+    </section>
 
-			<!-- updates a key -->
-			<input
-				array="test"
-				object="6465646af1e023c0aee760c2"
-				key="name"
-				update />
+    <section>
+        <h2>Database binding examples</h2>
+        <p>These examples are displayed as markup because the standalone Elements bundle
+            does not initialize an authenticated DB client. Use them in a configured CoCreate application.</p>
+        <pre>&lt;form array="contacts" object=""&gt;
+    &lt;input key="name"&gt;
+    &lt;input key="email"&gt;
+    &lt;button type="button" actions="save"&gt;Create&lt;/button&gt;
+&lt;/form&gt;
 
-			<!-- updating the key name to a new key using value and/or value-prefix, value-suffix to generate a valid json sting {$update: value } -->
-			<input
-				array="test"
-				object="6465646af1e023c0aee760c2"
-				key="name"
-				value="{$update: firstName}" />
+&lt;input array="contacts" object="contact-uuid"
+       key="profile.city" realtime="true"&gt;
 
-			<br />
+&lt;div array="contacts" object="" filter-limit="20"
+     render-query="[template]"&gt;
+    &lt;div template&gt;&lt;span key="name"&gt;&lt;/span&gt;&lt;/div&gt;
+&lt;/div&gt;</pre>
+        <p>Render must be loaded separately for template rendering. Explicit delete actions
+            remain pending the known implementation correction.</p>
+    </section>
 
-			<a actions="save"></a>
-		</form>
-
-		<!-- Supports all data types -->
-		<h2>Supports updating arrays</h2>
-		<form>
-			<!-- inserts the value at the end of the array and returns index number. attribute "push" is optional, result is same -->
-			<input
-				array="test"
-				object="6465646af1e023c0aee760c2"
-				key="name[]"
-				push />
-
-			<!-- inserts the value at a specified index position of an array  -->
-			<input
-				array="test"
-				object="6465646af1e023c0aee760c2"
-				key="name[3]"
-				splice />
-
-			<!-- updates the value at a specified index position of an array  -->
-			<input
-				array="test"
-				object="6465646af1e023c0aee760c2"
-				key="name[0]" />
-
-			<!-- delete an item from the array by setting its value to "$delete" or "$slice" -->
-			<input
-				array="test"
-				object="6465646af1e023c0aee760c2"
-				key="name[0]"
-				value="$delete" />
-
-			<!-- delete the last item from the array by settting its value to "$delete" or "$slice" -->
-			<input
-				array="test"
-				object="6465646af1e023c0aee760c2"
-				key="name[]"
-				value="$delete" />
-
-			<!-- updating the key name will move the item to a new position -->
-			<input
-				array="test"
-				object="6465646af1e023c0aee760c2"
-				key="name[3]"
-				update />
-
-			<!-- updating the key name to a new key using value and/or value-prefix, value-suffix to generate a valid json sting {$update: value } -->
-			<input
-				array="test"
-				object="6465646af1e023c0aee760c2"
-				key="name[3]"
-				value="{$splice: name[1]}" />
-		</form>
-
-		<!-- Supports all input types -->
-		<h2>Supports all input types</h2>
-		<form array="apples" object="" realtime="false">
-			<input
-				type="text"
-				class="floating-label"
-				placeholder="Text"
-				key="name" />
-			<input
-				type="number"
-				class="floating-label"
-				placeholder="number"
-				key="number" />
-			<input
-				type="text"
-				class="floating-label"
-				placeholder="color"
-				key="color" />
-			<input
-				type="date"
-				class="floating-label"
-				placeholder="Date"
-				key="date" />
-			<input
-				type="time"
-				class="floating-label"
-				placeholder="Time"
-				key="time" />
-			<input
-				type="datetime-local"
-				class="floating-label"
-				placeholder="Date Time"
-				key="date-time" />
-			<textarea
-				class="floating-label"
-				placeholder="Text Area"
-				key="text_area"></textarea>
-			<!-- <cocreate-select
-                class="floating-label"
-                placeholder="Primary View"
-                key="navbar-menu-primary">
-                <input
-                    placeholder="Search"
-                    filter-query="$next [array]"
-                    filter-search />
-                <cc-options
-                    array="files"
-                    render-query="[template]"
-                    class="overflow:auto">
-                    <cc-option
-                        template
-                        value="{{object._id}}"
-                        object="{{object._id}}"
-                        render="object">
-                        <h3>{{object.name}}</h3>
-                        <h5>{{object._id}}</h5>
-                    </cc-option>
-                </cc-options>
-            </cocreate-select> -->
-
-			<button
-				actions="save, reset"
-				class="position:fixed bottom:15px right:15px bg-blue grow-hover round">
-				<i src="/assets/svg/save.svg"></i>
-			</button>
-		</form>
-
-		<!-- <script src="../dist/CoCreate-elements.js"></script> -->
-		<!-- <script src="../../../CoCreateJS/dist/CoCreate.js"></script> -->
-		<script src="https://CoCreateJS.com/dist/CoCreate.js"></script>
-	</body>
+    <script src="../dist/CoCreate-elements.min.js"></script>
+    <script>
+        const byId = id => document.getElementById(id);
+        const show = (id, data) => { byId(id).textContent = JSON.stringify(data, null, 2); };
+        byId("read-profile").addEventListener("click", async () =>
+            show("profile-output", await byId("profile").getData()));
+        byId("write-profile").addEventListener("click", async () => {
+            await byId("profile").setData({ name: "Grace", profile: { city: "New York" } });
+            show("profile-output", await byId("profile").getData());
+        });
+        byId("read-namespaces").addEventListener("click", async () =>
+            show("namespace-output", await byId("namespaces").getData()));
+        byId("read-stripe").addEventListener("click", async () =>
+            show("namespace-output", await byId("namespaces").getData("stripe")));
+        byId("frame").addEventListener("click", () => {
+            byId("clicked").textContent = byId("frame").clickedElement?.id || "None";
+        });
+    </script>
+</body>
 </html>
