@@ -91,7 +91,6 @@ function resolveValue(element, response, binding, records, filtered = false) {
     const record = records[0];
     if (!key) return;
     if (key === "{}") return record;
-    if (key === "$length") return records.length;
     if (key === "$data") return response;
     if (key.startsWith("$data.") || key.startsWith("$data["))
         return getValueFromObject({ data: response }, key.slice(1));
@@ -99,17 +98,6 @@ function resolveValue(element, response, binding, records, filtered = false) {
     if (key === collection) return records;
     if (key.startsWith(collection + ".") || key.startsWith(collection + "["))
         return getValueFromObject({ [type]: records }, key.slice(1));
-    if (key.endsWith(".$length")) {
-        const value = getValueFromObject(record, key.slice(0, -8));
-        return typeof value?.length === "number" ? value.length : 0;
-    }
-    if (filtered && key.startsWith("$sum.")) {
-        const path = key.slice(5);
-        return records.reduce((sum, item) => {
-            const value = getValueFromObject(item, path);
-            return sum + (typeof value === "number" ? value : 0);
-        }, 0);
-    }
     if (key.startsWith("$")) {
         const value = evaluateSync({ executeAST: key, node: element, sandbox: { record, records, response } });
         return value === key ? undefined : value;
@@ -358,7 +346,6 @@ async function saveData(element, state, ownerState) {
         return !disabled(target.getAttribute("save")) && key && (uuid || !key.startsWith("$")) &&
             key !== "$data" && !key.startsWith("$data.") && !key.startsWith("$data[") &&
             key !== "$" + type && !key.startsWith("$" + type + ".") && !key.startsWith("$" + type + "[") &&
-            key !== "$length" && !key.endsWith(".$length") && !key.startsWith("$sum.") &&
             !key.split(/[.\[\]]/).some(part => ["uuid", "__proto__", "constructor", "prototype"].includes(part));
     });
     const snapshots = targets.map(target => ({ target, state: target[stateKey] }));
