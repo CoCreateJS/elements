@@ -9,7 +9,7 @@ import "@cocreate/element-prototype";
 import { attributes } from "./attributes.js";
 
 const resources = ["object", "array", "database", "storage"];
-const selector = "[key], " + resources.map(resource => `[${resource}]`).join(", ");
+const selector = "[key], [render-query], [data-key], " + resources.map(resource => `[${resource}]`).join(", ");
 const filterSelector = "[filter-query], [filter-key], [filter-query-key], [filter-search], [filter-sort-key], [filter-on], [filter-limit], [filter-index]";
 const filterAttributes = [...filterSelector.matchAll(/\[([^\]]+)\]/g)].map(match => match[1]);
 const filterSetupKey = Symbol("awarenessFilterSetup");
@@ -79,7 +79,7 @@ function sameBinding(a, b) {
 }
 
 function fields(form) {
-    return [...form.querySelectorAll("[key]")].filter(element =>
+    return [...form.querySelectorAll("[key], [render-query], [data-key]")].filter(element =>
         element.isConnected && element[stateKey]?.binding.owner === form && !element[stateKey].binding.filtered);
 }
 
@@ -117,6 +117,31 @@ function resolveValue(element, response, binding, records, filtered = false) {
     return scalar && values.length === 1 ? values[0] : values;
 }
 
+async function deliverData(element, data, value, input = false) {
+    if (typeof element.renderData === "function") return element.renderData(data);
+    if (typeof element.setData === "function") return element.setData(data);
+    if (!input && value !== undefined) return element.setValue(value, true);
+}
+
+async function receiveInput(event) {
+    if (event.detail?.skip || event.target !== event.currentTarget) return;
+    const element = event.currentTarget;
+    if (typeof element.renderData !== "function" && typeof element.setData !== "function") return;
+    try {
+        const data = await element.getValue();
+        if (data !== undefined && element.isConnected)
+            await deliverData(element, data, undefined, true);
+    } catch (error) {
+        report(error);
+    }
+}
+
+function initializeInput(element) {
+    if (element.matches("[render-query], [data-key]"))
+        element.addEventListener("input", receiveInput);
+    else element.removeEventListener("input", receiveInput);
+}
+
 async function setValue(element, response, state, behavior = "read") {
     if (disabled(element.getAttribute(behavior))) return;
     if (!state || !element.isConnected || element[stateKey] !== state ||
@@ -129,11 +154,11 @@ async function setValue(element, response, state, behavior = "read") {
             data[attribute] !== response[attribute]) return;
     }
     const record = Array.isArray(response[type]) && response[type].find(record => record.uuid === uuid);
-    if (!record || !key) return;
+    if (!record) return;
     const value = resolveValue(element, response, binding, [record]);
     // Unmatched keys (including native write instructions) leave the value
     // unchanged. Element Prototype marks programmatic changes with detail.skip.
-    if (value !== undefined) await element.setValue(value, true);
+    await deliverData(element, response, value);
 }
 
 function validFilter(value) {
@@ -249,16 +274,9 @@ async function applyFilteredResponse(element, state, response, query, mode, vers
         }
     };
     setResponse(element, state, accumulated);
-    if (typeof element.renderData === "function") {
-        await element.renderData(accumulated);
-    }
-    if (binding.key) {
-        if (binding.uuid) await setValue(element, accumulated, state, behavior);
-        else {
-            const value = resolveValue(element, accumulated, binding, records, true);
-            if (value !== undefined) await element.setValue(value, true);
-        }
-    }
+    if (binding.uuid) await setValue(element, accumulated, state, behavior);
+    else await deliverData(element, accumulated,
+        resolveValue(element, accumulated, binding, records, true));
     if (element[stateKey] !== state || state.readVersion !== version || !element.isConnected) return;
     // Compatibility bridge for the existing Filter runtime. The element's
     // response is authoritative; Filter still consumes the cursor for now.
@@ -298,7 +316,7 @@ export async function read(element, state = element[stateKey], options, mode = "
     }
     if (!binding.uuid) return;
 
-    const targets = binding.isForm ? fields(element) : [element];
+    const targets = binding.isForm ? [element, ...fields(element)] : [element];
     const snapshots = targets.map(target => ({
         target, state: target[stateKey],
         revision: target[stateKey]?.revision
@@ -385,7 +403,7 @@ async function saveData(element, state, ownerState) {
             // before the Observer delivers this attribute mutation.
             initialize(owner);
             if (owner.matches("form"))
-                for (const field of owner.querySelectorAll("[key]")) initialize(field);
+                for (const field of owner.querySelectorAll("[key], [render-query], [data-key]")) initialize(field);
         }
     }
     return response;
@@ -435,6 +453,7 @@ export function remove(element) {
 }
 
 export function initialize(element) {
+    initializeInput(element);
     const binding = element.isConnected && getBinding(element);
     if (!binding) {
         remove(element);
@@ -471,7 +490,8 @@ export function initialize(element) {
 }
 
 function initializeBinding(element, binding) {
-    if (!binding.isForm && !binding.key && !binding.filtered) {
+    if (!binding.isForm && !binding.key && !binding.filtered &&
+        !element.matches("[render-query], [data-key]")) {
         remove(element);
         return;
     }
@@ -590,11 +610,12 @@ Observer.init([
         name: "awarenessAttributes",
         types: ["attributes"],
         // No selector: attribute removals must also tear down subscriptions.
-        attributeFilter: Object.keys(attributes).filter(name => !["realtime", "collaborative", "read", "update", "save", "upsert"].includes(name)),
+        attributeFilter: [...Object.keys(attributes).filter(name => !["realtime", "collaborative", "read", "update", "save", "upsert"].includes(name)), "render-query", "data-key"],
         callback: ({ target }) => {
+            initializeInput(target);
             if (target.matches(selector) || target[stateKey] || target[filterSetupKey]) initialize(target);
             if (target.matches("form"))
-                for (const field of target.querySelectorAll("[key]")) initialize(field);
+                for (const field of target.querySelectorAll("[key], [render-query], [data-key]")) initialize(field);
         }
     },
     {
@@ -602,7 +623,10 @@ Observer.init([
         types: ["removedNodes"],
         selector,
         callback: ({ target }) => {
-            if (!target.isConnected) remove(target);
+            if (!target.isConnected) {
+                target.removeEventListener("input", receiveInput);
+                remove(target);
+            }
         }
     },
     {
