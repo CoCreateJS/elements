@@ -1,4 +1,4 @@
-// Experimental leaf CRUD runtime. Import instead of the legacy data handler.
+// Declarative resource binding and awareness lifecycle.
 import Actions from "@cocreate/actions";
 import Observer from "@cocreate/observer";
 import { on, off } from "@cocreate/events/core";
@@ -613,8 +613,8 @@ Observer.init([
         // No selector: attribute removals must also tear down subscriptions.
         attributeFilter: [...Object.keys(attributes).filter(name => !["realtime", "collaborative", "read", "update", "save"].includes(name)), "render-query", "data-key"],
         callback: ({ target }) => {
-            initializeInput(target);
             if (target.matches(selector) || target[stateKey] || target[filterSetupKey]) initialize(target);
+            else initializeInput(target);
             if (target.matches("form"))
                 for (const field of target.querySelectorAll("[key], [render-query], [data-key]")) initialize(field);
         }
