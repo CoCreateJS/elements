@@ -10,6 +10,11 @@ function init() {
 
 // Delegation also handles links inserted after this feature loads.
 function linkEvent(event) {
+    const doc = event.currentTarget;
+    if (doc.link?.islink === "false" || doc.link?.islink === false) {
+        event.preventDefault();
+        return;
+    }
     const target = event.target.closest?.(selector);
     if (!target || target.hasAttribute("download") || target.closest("[actions]")) return;
     open(target, event);
@@ -33,7 +38,8 @@ function openLink(link) {
         const targetUrl = new URL(href, location.href);
         const currentPath = currentUrl.pathname.replace("/index.html", "/");
         const targetPath = targetUrl.pathname.replace("/index.html", "/");
-        if (currentPath !== targetPath || currentUrl.hash !== targetUrl.hash) {
+        if (currentUrl.origin !== targetUrl.origin || currentPath !== targetPath ||
+            currentUrl.search !== targetUrl.search || currentUrl.hash !== targetUrl.hash) {
             location.href = href;
         }
     } else if (target === "_window") {
@@ -61,21 +67,15 @@ function linkDocuments(element) {
 function disableHref(element) {
     for (const doc of linkDocuments(element)) {
         doc.link = { islink: "false" };
-        doc.removeEventListener("click", linkEvent, true);
-        doc.addEventListener("click", preventDefault, true);
+        doc.addEventListener("click", linkEvent, true);
     }
 }
 
 function enableHref(element) {
     for (const doc of linkDocuments(element)) {
         doc.link = { islink: "true" };
-        doc.removeEventListener("click", preventDefault, true);
         doc.addEventListener("click", linkEvent, true);
     }
-}
-
-function preventDefault(event) {
-    event.preventDefault();
 }
 
 Actions.init([
