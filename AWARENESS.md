@@ -23,21 +23,31 @@ Attribute extraction uses CoCreate Utils' existing `getAttributes(element)` and 
 | Array | `{ storage: "production", database: "app", array: [{ uuid: "array-id" }] }` |
 | Object | `{ array: "contacts", object: [{ uuid: "object-id" }] }` |
 
-The target's nonempty attribute value is its UUID, not a logical name selector; its upstream scope attributes remain logical names. Reads use `db.<type>.read`. Saves use `db.<type>.update` when the target has a UUID, otherwise `db.<type>.create` when its attribute is explicitly empty. An empty target does not auto-read or subscribe. A successful create adopts its returned UUID on the resource owner and reinitializes, so subsequent saves are updates. Concurrent initial creates of the same resource share the pending request; overlapping input values are not replayed yet.
+The target's nonempty attribute value is its UUID, not a logical name selector; its upstream scope attributes remain logical names. Reads use `db.<type>.read`. Saves use `db.<type>.update` when the target has a UUID, otherwise `db.<type>.create` when its attribute is explicitly empty. An empty target without an active filter does not auto-read or subscribe. A successful create adopts its returned UUID on the resource owner and reinitializes, so subsequent saves are updates. Concurrent initial creates of the same resource share the pending request; overlapping input values are not replayed yet.
 
 Field writes use the key as an update path. Explicit broadcast options are forwarded as booleans. `upsert: true` is included only on an update with explicit `upsert="true"`; an empty identity still creates. Responses must have `success: true` and a record array under the targeted type.
 
 The proposed exact event name is `awareness.<resource UUID>`. The event contains the successful DB response with the changed record. Each field on an existing resource resolves its own key from that record.
 
+## Filter and collection bindings
+
+Collection reads use the same initialized data payload. An element with an empty target and an active filter is initialized even without a key or Render. The existing Filter initializer is awaited, followed by `await element.getFilter()`. Its returned filter is attached to the data and the target becomes an empty array; `element.setFilter(filter)` replaces the query and invokes the existing read method. A filter with `isFilter: false` suppresses the read and releases collection listeners. Collection bindings without a UUID do not perform writes.
+
+Elements observes resources and filter controls. After initializing an external `filter-query` control, it resolves its existing target query and initializes the target when the control has installed `getFilter`. This requires no local filter-limit attribute and no new Filter runtime changes.
+
+A successful response invokes `renderValue(response)` only when present. Otherwise a keyed filtered target applies the corresponding field values (or the existing `$length` count); a keyless non-rendering target returns the response and emits the existing `fetchedData` event without changing its DOM value. Filter's existing cursor cache consumes the returned index.
+
+For the provisional collection Awareness contract, non-leaf UUIDs in the read response's existing awareness array are subscribed to using the same event API. Returned record UUIDs are excluded; if a projection hides record UUIDs, no new branch references are inferred. A branch create/update/delete event refreshes the filter against the local DB replica, assuming the change was ingested before dispatch. A missing branch reference in an empty response does not manufacture a subscription. A previously resolved reference is retained when a refresh omits it. Listener cleanup occurs on removal, rebinding or deactivation of the filter.
+
 ## Integration status
 
-The four-resource payload shape is the proposed Elements contract, validated against dependency doubles, not against a live DB server. At the time of this change, DB dev's server entry point still requires string storage/database scope for most operations, and its browser client similarly validates those attributes as logical strings before resolving the target Seed. Storage and database metadata operations with the new array-valued target require DB contract alignment. The legacy runtime remains active.
+The four-resource payload shape is the proposed Elements contract, validated against dependency doubles, not against a live DB server. At the time of this change, DB dev's server entry point still requires string storage/database scope for most operations, and its browser client similarly validates those attributes as logical strings before resolving the target Seed. Storage and database metadata operations with the new array-valued target require DB contract alignment. The legacy runtime remains active. Collection event dispatch and empty-result branch Awareness still require DB/Socket alignment. Filter and Render have not been modified; all tests use dependency doubles.
 
 ## Deliberately deferred
 
 - Activating the draft through the main Elements entry point and retiring legacy handlers.
 - DB Awareness event emission, endpoint alignment and full browser integration testing.
-- Delete semantics, list/branch Awareness, projection/filters, action registration and remaining legacy flags.
+- Delete actions, complete filter pagination/load-more reconciliation, projection, advanced filtered key expressions, changing/removing an external filter target selector after initialization, action registration and remaining legacy flags. Native operator passthrough is also still deferred.
 - Ordering/conflict handling for overlapping real-time writes, replay of input during pending creation, and reconciliation with unsaved local edits.
 
 ## Focused tests

@@ -6,7 +6,7 @@ import { test } from "node:test";
 // callbacks, CRUD payloads and listener lifecycle through dependency doubles.
 const observers = [];
 const listeners = new Map();
-globalThis.awarenessTest = { observers, listeners, attributeReads: 0 };
+globalThis.awarenessTest = { observers, listeners, attributeReads: 0, filterReads: 0 };
 const moduleSources = {
     "@cocreate/observer": "export default { init: configs => globalThis.awarenessTest.observers.push(...configs) }",
     "@cocreate/events/core": `
@@ -20,8 +20,29 @@ const moduleSources = {
             if (!listeners.get(event)?.size) listeners.delete(event);
         }
     `,
+    "@cocreate/filter": `
+        const filters = new Map();
+        export default {
+            filters,
+            async init(element) {
+                await Promise.resolve();
+                const targets = element.filterTargets ?? (element.hasAttribute("filter-limit") ? [element] : []);
+                for (const target of targets) {
+                    if (!filters.has(target)) filters.set(target, {
+                        limit: Number(target.getAttribute("filter-limit") ?? 20),
+                        index: 0
+                    });
+                    target.getFilter ??= async () => {
+                        globalThis.awarenessTest.filterReads++;
+                        return filters.get(target);
+                    };
+                }
+            }
+        };
+    `,
     "@cocreate/utils": `
         export const getValueFromObject = (value, key) => key.split('.').reduce((v, k) => v?.[k], value);
+        export const queryElements = ({ element }) => element.filterTargets ?? [element];
         export function setAttributeNames(attributes) {
             Object.assign(window.CoCreateConfig.attributes, attributes);
         }
@@ -79,6 +100,11 @@ class Element {
         this.events.get(event).add(callback);
     }
     removeEventListener(event, callback) { this.events.get(event)?.delete(callback); }
+    dispatchEvent(event) {
+        this.lastEvent = event;
+        for (const callback of this.events.get(event.type) ?? []) callback(event);
+        return true;
+    }
     async input(detail) {
         for (const callback of this.events.get("input") ?? [])
             await callback({ target: this, currentTarget: this, detail });
@@ -91,6 +117,7 @@ class Element {
 }
 
 const requests = [];
+const requestOptions = [];
 let createdCount = 0;
 let execute = async payload => {
     const [, type, operation] = payload.execute.split(".");
@@ -103,8 +130,9 @@ let execute = async payload => {
         }))
     };
 };
-globalThis.window = { CoCreateConfig: { attributes: { index: "index", updateName: "updateName", updatename: "updateName" } }, CoCreate: { db: { execute: payload => {
+globalThis.window = { CoCreateConfig: { attributes: { index: "index", updateName: "updateName", updatename: "updateName" } }, CoCreate: { db: { execute: (payload, options) => {
     requests.push(payload);
+    requestOptions.push(options);
     return execute(payload);
 } } } };
 
@@ -113,7 +141,7 @@ const email = new Element("input", { key: "email", realtime: "true" });
 const form = new Element("form", { array: "contacts", object: "one", database: "app" }, [name, email]);
 const standalone = new Element("div", { array: "contacts", object: "two", key: "name", contenteditable: "true" });
 const elements = [form, name, email, standalone];
-globalThis.document = { querySelectorAll: () => elements };
+globalThis.document = { querySelectorAll: selector => elements.filter(element => element.matches(selector)) };
 const { initialize, remove } = await import("../src/awareness.js");
 hooks.deregister();
 
@@ -357,6 +385,83 @@ test("isolated leaf awareness contract", async t => {
             execute = previous;
             remove(field);
         }
+    });
+
+    await t.test("keyless filter target reads without requiring Render, subscribes to branch and refreshes locally", async () => {
+        const target = new Element("div", { array: "contacts", object: "", "filter-limit": "3" });
+        const previous = execute;
+        let records = [];
+        execute = async payload => ({
+            ...payload, success: true, object: records, awareness: ["contacts-branch", ...records.map(record => record.uuid)],
+            filter: { ...payload.filter, index: records.length, count: records.length }
+        });
+        try {
+            const count = requests.length;
+            await initialize(target);
+            await settle();
+            assert.equal(requests.length, count + 1);
+            assert.deepEqual(requests.at(-1), {
+                array: "contacts", object: [], execute: "db.object.read", filter: { limit: 3, index: 0 }
+            });
+            assert.equal(target.lastEvent.type, "fetchedData");
+            assert.deepEqual(target.lastEvent.detail.object, []);
+            assert.equal(target.value, undefined);
+            assert.equal(listeners.get("awareness.contacts-branch").size, 1);
+            const filterReads = globalThis.awarenessTest.filterReads;
+            records = [{ uuid: "member", name: "New" }];
+            await emit("awareness.contacts-branch", { success: true, execute: "db.object.create" });
+            assert.deepEqual(requestOptions.at(-1), { localOnly: true });
+            assert.equal(globalThis.awarenessTest.filterReads, filterReads);
+            assert.equal(target.lastEvent.detail.object[0].uuid, "member");
+            assert.equal(listeners.has("awareness.member"), false);
+            await target.setFilter({ limit: 2, query: { name: "New" } });
+            assert.deepEqual(requests.at(-1).filter, { limit: 2, query: { name: "New" } });
+            const before = requests.length;
+            await target.save();
+            assert.equal(requests.length, before, "collection save must not create an object");
+            await target.setFilter({ isFilter: false });
+            assert.equal(listeners.has("awareness.contacts-branch"), false);
+            assert.equal(requests.length, before);
+        } finally { remove(target); execute = previous; }
+    });
+
+    await t.test("an external filter can activate a keyless target without a local filter-limit", async () => {
+        const target = new Element("div", { array: "contacts", object: "" });
+        const control = new Element("input", { "filter-query": "#target", "filter-query-key": "name" });
+        control.filterTargets = [target];
+        const previous = execute;
+        execute = async payload => ({ ...payload, success: true, object: [], awareness: ["external-branch"] });
+        try {
+            initialize(target);
+            assert.equal(target.read, undefined);
+            await mutate("awarenessFilterControls", control);
+            await settle();
+            assert.equal(typeof target.read, "function");
+            assert.equal(requests.at(-1).filter.limit, 20);
+            assert.equal(listeners.get("awareness.external-branch").size, 1);
+        } finally { remove(target); execute = previous; }
+        assert.equal(listeners.has("awareness.external-branch"), false);
+    });
+
+    await t.test("Render is optional; filtered field and render consumers use the same read path", async () => {
+        const field = new Element("span", { array: "contacts", object: "", key: "name", "filter-limit": "2" });
+        const source = new Element("div", { array: "contacts", object: "", "filter-limit": "2", "render-query": "#rows" });
+        source.renderValue = async response => { source.renderedResponse = response; };
+        const previous = execute;
+        execute = async payload => ({
+            ...payload, success: true, object: [{ uuid: "a", name: "Frank" }, { uuid: "b", name: "Ana" }],
+            awareness: ["filter-branch", "a", "b"]
+        });
+        try {
+            await initialize(field);
+            await initialize(source);
+            await settle();
+            assert.deepEqual(field.value, ["Frank", "Ana"]);
+            assert.equal(source.renderedResponse.object.length, 2);
+            assert.equal(listeners.get("awareness.filter-branch").size, 2);
+            assert.equal(listeners.has("awareness.a"), false);
+        } finally { remove(field); remove(source); execute = previous; }
+        assert.equal(listeners.has("awareness.filter-branch"), false);
     });
 
     await t.test("attribute removal and CRUD disable clean up", async () => {
