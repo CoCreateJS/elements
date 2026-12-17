@@ -3,24 +3,24 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 
-async function setup() {
+async function setup(options = {}) {
     const actions = [];
     const observers = [];
     const context = vm.createContext({ document: { querySelectorAll: () => [] } });
-    const utils = await import('@cocreate/utils');
+    const utils = await import('@cocreate/utils/browser');
     const dependencies = {
         '@cocreate/utils': Object.fromEntries(['getData', 'dotNotationToObject', 'getValueFromObject', 'uuid', 'queryElements'].map(key => [key, utils[key]])),
         '@cocreate/observer': { default: { init: configs => observers.push(...configs) } },
         '@cocreate/actions': { default: { init: configs => actions.push(...configs) } },
-        '@cocreate/events/core': { emit: async () => {} },
-        '@cocreate/socket': { SocketClient: { send: async () => {} } }
+        '@cocreate/events/core': { emit: options.emit ?? (async () => {}) },
+        '@cocreate/socket': { SocketClient: { send: options.send ?? (async () => {}) } }
     };
     const module = new vm.SourceTextModule(await readFile(new URL('../src/data-key.js', import.meta.url), 'utf8'), { context });
     await module.link(name => new vm.SyntheticModule(Object.keys(dependencies[name]), function () {
         for (const [key, value] of Object.entries(dependencies[name])) this.setExport(key, value);
     }, { context }));
     await module.evaluate();
-    return module.namespace.initialize;
+    return Object.assign(module.namespace.initialize, { actions });
 }
 
 function fixture(prefix = '') {
@@ -33,8 +33,9 @@ function fixture(prefix = '') {
         closest: selector => selector === '[data-key]' && Object.hasOwn(attributes, 'data-key') ? form : null
     };
     function field(key, value, extra = {}, owner = form) {
-        const attrs = { key, ...extra };
+        const attrs = { ...(key === null ? {} : { key }), ...extra };
         const node = {
+            tagName: 'INPUT',
             form: owner,
             getAttribute: name => attrs[name] ?? null,
             hasAttribute: name => Object.hasOwn(attrs, name),
@@ -56,7 +57,7 @@ test('data-key collects independent field keys without resource attributes', asy
     field('_id', 'org-1');
     field('key', 'secret');
     initialize(form);
-    assert.deepEqual(await form.getData(), { name: 'Acme', _id: 'org-1', key: 'secret' });
+    assert.deepEqual(JSON.parse(JSON.stringify(await form.getData())), { name: 'Acme', _id: 'org-1', key: 'secret' });
 });
 
 test('data-key assigns nested values and respects set-data=false', async () => {
@@ -93,4 +94,81 @@ test('data-key removes only its own methods when the attribute is removed', asyn
     initialize(form);
     assert.equal(form.getData, undefined);
     assert.equal(form.setData, custom);
+});
+
+test('named namespaces and envelope keys can be collected together or separately', async () => {
+    const initialize = await setup();
+    const { form, field } = fixture('["stripe","ai"]');
+    field(null, 'stripe.charge', { 'stripe-key': '$data.execute' });
+    const amount = field(null, 42, { 'stripe-key': 'amount' });
+    const prompt = field(null, 'hello', { 'ai-key': 'prompt' });
+    field(null, 'secret', { 'stripe-key': 'secret', 'stripe-get-data': 'false' });
+    initialize(form);
+    assert.deepEqual(JSON.parse(JSON.stringify(await form.getData())), {
+        execute: 'stripe.charge', stripe: { amount: 42 }, ai: { prompt: 'hello' }
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(await form.getData('stripe'))), {
+        execute: 'stripe.charge', stripe: { amount: 42 }
+    });
+    await form.setData({ stripe: { amount: 99 }, ai: { prompt: 'updated' } }, 'stripe');
+    assert.equal(amount.value, 99);
+    assert.equal(prompt.value, 'hello');
+});
+
+test('whole-object assignment and unsafe paths', async () => {
+    const initialize = await setup();
+    const { form, field } = fixture('stripe');
+    const whole = field(null, null, { 'stripe-key': '{}' });
+    const unsafe = field(null, 'original', { 'stripe-key': 'constructor.prototype' });
+    initialize(form);
+    const record = { amount: 42 };
+    await form.setData({ stripe: record });
+    assert.equal(whole.value, record);
+    assert.equal(unsafe.value, 'original');
+});
+
+for (const name of ['send', 'emit']) {
+    test(name + ' correlates responses and awaits assignment before continuation', async () => {
+        const { form } = fixture('stripe');
+        let assigned = false;
+        let continued = false;
+        let sent;
+        const reply = async data => {
+            sent = data;
+            return { uuid: data.uuid, success: true, stripe: { amount: 99 } };
+        };
+        const initialize = await setup({
+            send: reply,
+            emit: async (event, data) => {
+                assert.equal(event, 'stripe.charge');
+                assert.equal(data.await, true);
+                return reply(data);
+            }
+        });
+        form.getData = async prefix => {
+            assert.equal(prefix, 'stripe');
+            return { execute: 'stripe.charge', stripe: { amount: 42 } };
+        };
+        form.setData = async (data, prefix) => {
+            assert.equal(prefix, 'stripe');
+            assert.equal(data.stripe.amount, 99);
+            await Promise.resolve();
+            assigned = true;
+        };
+        const action = initialize.actions.find(entry => entry.name === name);
+        await action.callback({ name, params: 'stripe', element: form,
+            continue() { assert.equal(assigned, true); continued = true; } });
+        assert.equal(typeof sent.uuid, 'string');
+        assert.equal(continued, true);
+    });
+}
+
+test('send rejects unmatched UUIDs without applying data or continuing', async () => {
+    const { form } = fixture();
+    const initialize = await setup({ send: async () => ({ uuid: 'wrong', success: true }) });
+    form.getData = async () => ({ execute: 'example', uuid: 'expected' });
+    form.setData = async () => assert.fail('unexpected assignment');
+    await assert.rejects(initialize.actions.find(entry => entry.name === 'send').callback({
+        name: 'send', element: form, continue() { assert.fail('unexpected continuation'); }
+    }), /Response UUID did not match/);
 });
