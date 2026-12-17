@@ -596,6 +596,38 @@ test("isolated leaf awareness contract", async t => {
         assert.equal(target.data, undefined);
     });
 
+    await t.test("append deduplicates UUIDs without mutating the response and advances duplicate-only pages", async () => {
+        const target = new Element("div", { array: "contacts", object: "", "filter-limit": "3" });
+        const previous = execute;
+        let response;
+        let original;
+        target.renderData = async data => { target.renderedResponse = data; };
+        execute = async payload => {
+            const start = payload.filter.startingIndex ?? payload.filter.index ?? 0;
+            const ids = start === 0 ? ["a"] : start === 1 ? ["a", "b", "b"] : ["b"];
+            response = { ...payload, success: true, object: ids.map(uuid => ({ uuid })),
+                awareness: ["dedup-branch", ...ids],
+                filter: { ...payload.filter, startingIndex: start, index: start + ids.length, count: 5 } };
+            original = JSON.stringify(response);
+            return response;
+        };
+        try {
+            await initialize(target);
+            await settle();
+            await target.setFilter({ limit: 3, loadMore: true });
+            assert.deepEqual(target.data.object.map(record => record.uuid), ["a", "b"]);
+            assert.equal(target.data.filter.index, 4);
+            assert.equal(JSON.stringify(response), original);
+            await target.setFilter({ limit: 3, loadMore: true });
+            assert.deepEqual(target.data.object.map(record => record.uuid), ["a", "b"]);
+            assert.equal(target.data.filter.index, 5);
+            assert.equal(target.renderedResponse, target.data);
+            assert.equal(JSON.stringify(response), original);
+            assert.equal(Object.hasOwn(target.data.filter, "loadMore"), false);
+            assert.equal(Object.hasOwn(target.data.filter, "overwrite"), false);
+        } finally { remove(target); execute = previous; }
+    });
+
     await t.test("empty windows retain configured limit; native data and disabled data are handled safely", async () => {
         const target = new Element("object", { array: "contacts", object: "", "filter-limit": "3" });
         target.data = "native-url";
