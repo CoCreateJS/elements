@@ -18,25 +18,23 @@ function keyPrefix(prefix) {
 }
 
 async function readData(prefix) {
-    prefix = resolvePrefix(this, prefix);
-    if (!Array.isArray(prefix))
-        return getData({ form: this, prefix: keyPrefix(prefix) });
-
+    const prefixes = resolvePrefix(this, prefix);
     const data = Object.create(null);
-    for (const name of prefix)
-        data[name] = await getData({ form: this, prefix: keyPrefix(name) });
+    for (const name of Array.isArray(prefixes) ? prefixes : [prefixes]) {
+        const value = await getData({ form: this, prefix: keyPrefix(name) });
+        if (name) data[name] = value;
+        else Object.assign(data, value);
+    }
     return data;
 }
 
-async function writeData(data, prefix) {
-    prefix = resolvePrefix(this, prefix);
-    if (!Array.isArray(prefix))
-        return setData({ form: this, data, prefix: keyPrefix(prefix) });
-
-    for (const name of prefix) {
-        const resolved = keyPrefix(name);
-        if (data && Object.hasOwn(data, name))
-            await setData({ form: this, data: data[name], prefix: resolved });
+async function writeData(data) {
+    if (!data || typeof data !== "object") return;
+    const prefixes = resolvePrefix(this);
+    for (const name of Array.isArray(prefixes) ? prefixes : [prefixes]) {
+        const prefix = keyPrefix(name);
+        if (name && !Object.hasOwn(data, name)) continue;
+        await setData({ form: this, prefix, data: name ? data[name] : data });
     }
 }
 
