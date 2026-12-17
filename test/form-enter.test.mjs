@@ -63,3 +63,35 @@ for (const options of [{tagName:'TEXTAREA'},{tagName:'SELECT'},{type:'checkbox'}
 test('held Enter does not repeat or fall through to native submission',async()=>{
     assert.deepEqual(await run({event:{repeat:true}}),{clicked:0,prevented:1,queried:0});
 });
+
+test('reset clears each eligible field once, awaits assignment and preserves resource identity', async () => {
+    const calls = [];
+    const field = (tagName, mode) => ({
+        tagName, getAttribute: name => name === 'reset' ? mode : null,
+        async setValue(value, skip) { await Promise.resolve(); calls.push([this, value, skip]); }
+    });
+    const input = field('INPUT'), custom = field('DIV'), excluded = field('INPUT', 'false');
+    const button = field('BUTTON'), fieldset = field('FIELDSET');
+    const form = { object: 'existing', elements: [input, excluded, button, fieldset],
+        querySelectorAll: () => [input, custom] };
+    const context = vm.createContext({ document: { querySelectorAll: () => [] } });
+    let action;
+    const deps = {
+        '@cocreate/observer': { default: { init() {} } },
+        '@cocreate/actions': { default: { init(config) { action = config; } } },
+        '@cocreate/element-prototype': {},
+        '@cocreate/utils': { queryElements: () => [] }
+    };
+    const module = new vm.SourceTextModule(source, { context });
+    await module.link(name => new vm.SyntheticModule(Object.keys(deps[name]), function () {
+        for (const [key, value] of Object.entries(deps[name])) this.setExport(key, value);
+    }, { context }));
+    await module.evaluate();
+    let ended = false;
+    await action.callback({ form, end() {
+        assert.deepEqual(calls, [[input, '', true], [custom, '', true]]);
+        ended = true;
+    }, abort(error) { assert.fail(error.message); } });
+    assert.equal(ended, true);
+    assert.equal(form.object, 'existing');
+});
