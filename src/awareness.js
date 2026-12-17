@@ -44,7 +44,6 @@ function getBinding(element) {
     if (typeof uuid !== "string" || uuid === "pending") return;
 
     const key = isForm ? undefined : data.key;
-    const save = !disabled(data.isSave);
     if (!isForm && key != null && typeof key !== "string") return;
 
     // Build the complete data payload once, taking only upstream resources
@@ -68,17 +67,15 @@ function getBinding(element) {
         if (Object.hasOwn(data, name))
             data[name] = enabled(data[name]);
     }
-    const upsert = data.isUpsert === true;
     delete data.isUpsert;
     data[type] = [uuid ? { uuid } : {}];
 
-    return { owner, isForm, type, key, uuid, data, upsert, save };
+    return { owner, isForm, type, key, uuid, data };
 }
 
 function sameBinding(a, b) {
     return a && b && a.owner === b.owner && a.isForm === b.isForm &&
-        a.type === b.type && a.key === b.key && a.save === b.save && a.filtered === b.filtered &&
-        a.upsert === b.upsert && JSON.stringify(a.data) === JSON.stringify(b.data);
+        a.type === b.type && a.key === b.key && a.filtered === b.filtered && JSON.stringify(a.data) === JSON.stringify(b.data);
 }
 
 function fields(form) {
@@ -132,7 +129,8 @@ function resolveValue(element, response, binding, records, filtered = false) {
     return scalar && values.length === 1 ? values[0] : values;
 }
 
-async function setValue(element, response, state) {
+async function setValue(element, response, state, behavior = "read") {
+    if (disabled(element.getAttribute(behavior))) return;
     if (!state || !element.isConnected || element[stateKey] !== state ||
         response?.success !== true) return;
     const { binding } = state;
@@ -219,11 +217,14 @@ function pageQuery(state, mode, requested) {
 }
 
 async function applyFilteredResponse(element, state, response, query, mode, version) {
+    const behavior = mode === "refresh" ? "update" : "read";
     const { binding } = state;
     const type = binding.type;
     if (response?.success !== true || !Array.isArray(response[type])) return;
     const append = mode === "append" && !!state.response;
     subscribeBranches(element, state, response, append);
+
+    if (disabled(element.getAttribute(behavior))) return;
 
     const page = response.filter ?? {};
     const start = page.startingIndex ?? pageStart(query);
@@ -263,7 +264,7 @@ async function applyFilteredResponse(element, state, response, query, mode, vers
     if (typeof element.renderValue === "function") {
         await element.renderValue(accumulated);
     } else if (binding.key) {
-        if (binding.uuid) await setValue(element, accumulated, state);
+        if (binding.uuid) await setValue(element, accumulated, state, behavior);
         else {
             const value = resolveValue(element, accumulated, binding, records, true);
             if (value !== undefined) await element.setValue(value, true);
@@ -298,6 +299,7 @@ async function readFiltered(element, state, options, mode, requested) {
 
 export async function read(element, state = element[stateKey], options, mode = "replace", requested) {
     if (!state || !element.isConnected || element[stateKey] !== state) return;
+    if (disabled(element.getAttribute(mode === "refresh" ? "update" : "read"))) return;
     const { binding } = state;
     if (binding.filtered) {
         const task = readFiltered(element, state, options, mode, requested);
@@ -328,7 +330,7 @@ export async function read(element, state = element[stateKey], options, mode = "
 }
 
 export async function save(element, state = element[stateKey]) {
-    if (!state || !element.isConnected || element[stateKey] !== state || !state.binding.save) return;
+    if (!state || !element.isConnected || element[stateKey] !== state || disabled(element.getAttribute("save"))) return;
     const { binding } = state;
     if (binding.filtered && !binding.uuid) return;
     const owner = binding.owner;
@@ -353,7 +355,7 @@ async function saveData(element, state, ownerState) {
     const targets = (binding.isForm ? fields(element) : [element]).filter(target => {
         const field = target[stateKey];
         const key = field?.binding.key;
-        return field?.binding.save && key && (uuid || !key.startsWith("$")) &&
+        return !disabled(target.getAttribute("save")) && key && (uuid || !key.startsWith("$")) &&
             key !== "$data" && !key.startsWith("$data.") && !key.startsWith("$data[") &&
             key !== "$" + type && !key.startsWith("$" + type + ".") && !key.startsWith("$" + type + "[") &&
             key !== "$length" && !key.endsWith(".$length") && !key.startsWith("$sum.") &&
@@ -383,7 +385,7 @@ async function saveData(element, state, ownerState) {
     }
     data[type] = [{ ...values, ...data[type][0] }];
     data.execute = `db.${type}.${uuid ? "update" : "create"}`;
-    if (uuid && binding.upsert) data.upsert = true;
+    if (uuid && enabled(getAttributes(element).isUpsert ?? getAttributes(owner).isUpsert)) data.upsert = true;
     const response = await window.CoCreate.db.execute(data);
 
     if (!uuid && response?.success === true && owner.isConnected &&
@@ -408,20 +410,10 @@ function report(error) {
 function realtime(event) {
     if (event.detail?.skip || event.target !== event.currentTarget) return;
     const element = event.currentTarget;
-    if (!element[stateKey]?.realtime) return;
-    element.save()?.catch(report);
-}
-
-function initializeRealtime(element) {
-    element.removeEventListener("input", realtime);
     const state = element[stateKey];
-    if (!state) return;
-    state.realtime = enabled(element.getAttribute("realtime"));
-    const collaborative = enabled(element.getAttribute("collaborative"));
-    // CRUD establishes identity; CRDT owns subsequent collaborative input.
-    if (collaborative && state.binding.type === "object" && state.binding.uuid) return;
-    if (!state.binding.isForm && (!state.binding.filtered || state.binding.uuid) && state.realtime)
-        element.addEventListener("input", realtime);
+    if (!state || !enabled(element.getAttribute("realtime"))) return;
+    if (enabled(element.getAttribute("collaborative")) && state.binding.type === "object" && state.binding.uuid) return;
+    element.save()?.catch(report);
 }
 
 // Coalesce form and field initialization in the same Observer batch.
@@ -551,7 +543,7 @@ function initializeBinding(element, binding) {
         element.setFilter = state.setFilter;
         state.branchEvents = new Set();
         state.branchListener = async response => {
-            if (element[stateKey] !== state || response?.success !== true ||
+            if (element[stateKey] !== state || disabled(element.getAttribute("update")) || response?.success !== true ||
                 !["create", "update", "delete"].some(operation => response.execute === `db.${binding.type}.${operation}`))
                 return;
             // Do not discard a load-more page when its branch changes in flight.
@@ -566,15 +558,15 @@ function initializeBinding(element, binding) {
     if (!binding.isForm && binding.uuid) {
         state.event = "awareness." + binding.uuid;
         state.listener = response => {
-            if (element[stateKey] !== state) return;
+            if (element[stateKey] !== state || disabled(element.getAttribute("update"))) return;
             state.revision++;
             if (binding.filtered) return state.branchListener(response);
-            return setValue(element, response, state);
+            return setValue(element, response, state, "update");
         };
         element.awareness = state;
         on(state.event, state.listener);
     }
-    if (!binding.isForm) initializeRealtime(element);
+    if (!binding.isForm) element.addEventListener("input", realtime);
 
     if (binding.owner === element) scheduleRead(element);
     else {
@@ -610,7 +602,7 @@ Observer.init([
         name: "awarenessAttributes",
         types: ["attributes"],
         // No selector: attribute removals must also tear down subscriptions.
-        attributeFilter: Object.keys(attributes).filter(name => !["realtime", "collaborative"].includes(name)),
+        attributeFilter: Object.keys(attributes).filter(name => !["realtime", "collaborative", "read", "update", "save", "upsert"].includes(name)),
         callback: ({ target }) => {
             if (target.matches(selector) || target[stateKey] || target[filterSetupKey]) initialize(target);
             if (target.matches("form"))
@@ -631,13 +623,6 @@ Observer.init([
         selector: filterSelector,
         attributeFilter: filterAttributes,
         callback: ({ target }) => initializeFilterControl(target)
-    },
-    {
-        name: "awarenessRealtime",
-        types: ["attributes"],
-        attributeFilter: ["realtime", "collaborative"],
-        selector: "[key]",
-        callback: ({ target }) => initializeRealtime(target)
     }
 ]);
 
