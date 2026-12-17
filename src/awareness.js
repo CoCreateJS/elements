@@ -1,4 +1,5 @@
 // Experimental leaf CRUD runtime. Import instead of the legacy data handler.
+import Actions from "@cocreate/actions";
 import Observer from "@cocreate/observer";
 import { on, off } from "@cocreate/events/core";
 import filter from "@cocreate/filter";
@@ -640,3 +641,44 @@ Observer.init([
 for (const element of document.querySelectorAll(selector)) initialize(element);
 for (const element of document.querySelectorAll(filterSelector)) initializeFilterControl(element);
 
+
+Actions.init([
+    {
+        name: "save",
+        endEvent: "saved",
+        callback: async (action) => {
+            const targets = action.element.hasAttribute("save-query")
+                ? queryElements({ element: action.element, prefix: "save-" })
+                : [action.form || action.element.closest("form")].filter(Boolean);
+
+            try {
+                if (!targets.length) throw new Error("Save target not found.");
+                const result = [];
+                for (const target of targets)
+                    result.push(await target.save());
+                action.end({ result });
+            } catch (error) {
+                action.abort({ code: "save-failed", message: error.message, cause: error });
+            }
+        }
+    },
+    {
+        name: "delete",
+        endEvent: "deleted",
+        callback: async (action) => {
+            const targets = action.element.hasAttribute("delete-query")
+                ? queryElements({ element: action.element, prefix: "delete-" })
+                : [action.element];
+
+            try {
+                if (!targets.length) throw new Error("Delete target not found.");
+                const result = [];
+                for (const target of targets)
+                    result.push(await target.delete());
+                action.end({ result });
+            } catch (error) {
+                action.abort({ code: "delete-failed", message: error.message, cause: error });
+            }
+        }
+    }
+]);
