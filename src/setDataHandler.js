@@ -32,8 +32,8 @@ async function setRenderData(source, data, type) {
             // Each template owns its DB response; do not share raw arrays
             // between independent reactive proxies.
             await Promise.all(templates.map(({ render }) => render(structuredClone(data))));
-        } else if (typeof source.renderValue === "function") {
-            await source.renderValue(data);
+        } else if (typeof source.renderData === "function") {
+            await source.renderData(data);
         }
         await Promise.all(templates.map(({ render }) => render.ready));
         const currentFilter = filter.filters.get(source);

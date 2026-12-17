@@ -453,7 +453,7 @@ test("isolated leaf awareness contract", async t => {
     await t.test("Render is optional; filtered field and render consumers use the same read path", async () => {
         const field = new Element("span", { array: "contacts", object: "", key: "name", "filter-limit": "2" });
         const source = new Element("div", { array: "contacts", object: "", "filter-limit": "2", "render-query": "#rows" });
-        source.renderValue = async response => { source.renderedResponse = response; };
+        source.renderData = async response => { source.renderedResponse = response; };
         const previous = execute;
         execute = async payload => ({
             ...payload, success: true, object: [{ uuid: "a", name: "Frank" }, { uuid: "b", name: "Ana" }],
@@ -474,7 +474,7 @@ test("isolated leaf awareness contract", async t => {
     await t.test("loaded window is element-owned; branch refresh uses its original offset and full length", async () => {
         const target = new Element("div", { array: "contacts", object: "", "filter-limit": "20", "filter-index": "10" });
         target.getFilter = async () => ({ index: 10, limit: 20 });
-        target.renderValue = async response => { target.renderedResponse = response; };
+        target.renderData = async response => { target.renderedResponse = response; };
         const previous = execute;
         let records = Array.from({ length: 150 }, (_, index) => ({ uuid: "item-" + index, index }));
         execute = async payload => {

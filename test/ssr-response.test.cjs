@@ -17,6 +17,7 @@ async function loadSetData() {
     };
     const modules = {
         '@cocreate/utils': utils,
+        '@cocreate/evaluate': { evaluateSync: value => value },
         '@cocreate/filter': { default: { filters: new Map() } },
         './mapRegistry.js': { elements: new WeakMap(), forms: new WeakMap(), keys: new Map() },
         './getDataHandler.js': { getDataElements: () => [], getDataObject: element => ({ object: element.getAttribute('object') }) }
@@ -45,7 +46,7 @@ test('SSR app labels do not prevent later render-query templates from receiving 
     const label = element({ array: 'apps', object: id, key: 'name', rendered: 'true' });
     const table = element({ array: 'apps', object: id, key: 'fields', 'render-query': "[template='column'][]" });
     const renders = [];
-    table.renderValue = async data => renders.push(data);
+    table.renderData = async data => renders.push(data);
     const setData = await loadSetData();
     const fields = [{ key: 'name', label: 'Name' }, { key: 'type', label: 'Type' }];
     const payload = {
@@ -62,7 +63,7 @@ test('SSR app labels do not prevent later render-query templates from receiving 
 test('render-query forwards the complete CRUD read payload to its template', async () => {
     const rendered = [];
     const source = element({ array: 'apps', object: '', 'render-query': 'template' });
-    source.renderValue = async data => rendered.push(data);
+    source.renderData = async data => rendered.push(data);
     const setData = await loadSetData();
     const payload = {
         execute: 'db.object.read',
