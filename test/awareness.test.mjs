@@ -156,13 +156,13 @@ hooks.deregister();
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const mutate = (name, element) => observers.find(observer => observer.name === name).callback({ target: element });
 const emit = async (event, response) => Promise.all([...listeners.get(event) ?? []].map(listener => listener(response)));
-const readCount = () => requests.filter(request => request.execute.endsWith(".read")).length;
 const updateCount = () => requests.filter(request => request.execute.endsWith(".update")).length;
 
 test("isolated leaf awareness contract", async t => {
-    await t.test("initial form read is shared; arbitrary standalone tags initialize", async () => {
+    await t.test("form fields and arbitrary standalone tags initialize independently", async () => {
         await settle();
-        assert.equal(readCount(), 2);
+        assert.ok(requests.some(request => request.execute === "db.object.read" && request.object[0].uuid === "one"));
+        assert.ok(requests.some(request => request.execute === "db.object.read" && request.object[0].uuid === "two"));
         assert.equal(name.value, "Frank");
         assert.equal(email.value, "frank@example.test");
         assert.equal(standalone.value, "Frank");
@@ -283,13 +283,17 @@ test("isolated leaf awareness contract", async t => {
         } finally { remove(name); remove(city); }
     });
 
-    await t.test("form resource mutation rebinds children and coalesces reads", async () => {
-        const count = readCount();
+    await t.test("form resource mutation rebinds children and delivers their data", async () => {
+        const before = requests.length;
+        name.value = "old name";
+        email.value = "old email";
         form.attributes.object = "four";
         mutate("awarenessAttributes", form);
         mutate("awarenessAttributes", form);
         await settle();
-        assert.equal(readCount(), count + 1);
+        assert.ok(requests.slice(before).some(request => request.execute === "db.object.read" && request.object[0].uuid === "four"));
+        assert.equal(name.value, "Frank");
+        assert.equal(email.value, "frank@example.test");
         assert.equal(listeners.has("awareness.one"), false);
         assert.equal(listeners.get("awareness.four").size, 2);
         name.value = "New binding";
@@ -297,15 +301,17 @@ test("isolated leaf awareness contract", async t => {
         assert.equal(requests.at(-1).object[0].uuid, "four");
     });
 
-    await t.test("late child uses a shared form read and can be removed", async () => {
+    await t.test("late child reads independently and can be removed", async () => {
         const late = new Element("span", { key: "name" });
         late.parent = form;
         form.children.push(late);
-        const count = readCount();
+        name.value = "unsaved sibling";
+        const before = requests.length;
         mutate("awarenessAddedNodes", late);
         await settle();
-        assert.equal(readCount(), count + 1);
+        assert.ok(requests.slice(before).some(request => request.execute === "db.object.read" && request.object[0].uuid === "four"));
         assert.equal(late.value, "Frank");
+        assert.equal(name.value, "unsaved sibling");
         late.isConnected = false;
         form.children = form.children.filter(child => child !== late);
         mutate("awarenessRemovedNodes", late);
@@ -377,7 +383,7 @@ test("isolated leaf awareness contract", async t => {
         }
     });
 
-    await t.test("new form owns creation and coalesces inherited fields", async () => {
+    await t.test("new form owns creation and rebinds inherited fields", async () => {
         const first = new Element("input", { key: "name" });
         const second = new Element("input", { key: "email" });
         const fresh = new Element("form", { array: "contacts", object: "" }, [first, second]);
@@ -395,7 +401,9 @@ test("isolated leaf awareness contract", async t => {
             object: [{ name: "New name", email: "new@example.test" }]
         });
         await settle();
-        assert.equal(requests.slice(count).filter(request => request.execute.endsWith(".read")).length, 1);
+        assert.ok(requests.slice(count).some(request => request.execute === "db.object.read" && request.object[0].uuid === uuid));
+        assert.equal(first.value, "Frank");
+        assert.equal(second.value, "frank@example.test");
         assert.equal(listeners.get("awareness." + uuid).size, 2);
         assert.equal(fresh.awareness, undefined);
         second.value = "after@example.test";
