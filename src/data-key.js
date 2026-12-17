@@ -1,6 +1,8 @@
-import { getData, setData } from "@cocreate/utils";
+import { getData, dotNotationToObject, getValueFromObject, uuid, queryElements } from "@cocreate/utils";
 import Observer from "@cocreate/observer";
 import Actions from "@cocreate/actions";
+
+import { SocketClient as Socket } from "@cocreate/socket";
 
 const selector = "[data-key]";
 
@@ -17,55 +19,93 @@ function keyPrefix(prefix) {
     return prefix ? prefix + "-" : "";
 }
 
+function fields(element, name, operation) {
+    const prefix = keyPrefix(name);
+    const attribute = prefix + "key";
+    const targets = new Set([element, ...Array.from(element.elements || []),
+        ...element.querySelectorAll("[" + attribute + "]")]);
+    return [...targets].filter(field => field.hasAttribute(attribute) &&
+        !field.closest("[template]") &&
+        field.getAttribute(operation + "-data") !== "false" &&
+        field.getAttribute(prefix + operation + "-data") !== "false" &&
+        (field.closest(selector) === element || field.form === element));
+}
+
+function pathFor(name, key) {
+    return key.startsWith("$data.") ? key.slice(6) : name ? name + "." + key : key;
+}
+
 async function readData(prefix) {
     const prefixes = resolvePrefix(this, prefix);
-    const data = Object.create(null);
+    const flat = Object.create(null);
     for (const name of Array.isArray(prefixes) ? prefixes : [prefixes]) {
-        const value = await getData({ form: this, prefix: keyPrefix(name) });
-        if (name) data[name] = value;
-        else Object.assign(data, value);
+        const value = await getData({ elements: fields(this, name, "get"),
+            prefix: keyPrefix(name), normalize: false });
+        for (const [key, field] of Object.entries(value)) {
+            const path = pathFor(name, key);
+            if (!path || path.split(/[.\\[\\]]/).some(part => ["__proto__", "constructor", "prototype"].includes(part))) continue;
+            if (Object.hasOwn(flat, path) && !Object.is(flat[path], field))
+                throw new Error("Conflicting data key: " + path);
+            flat[path] = field;
+        }
     }
-    return data;
+    return dotNotationToObject(flat);
 }
 
 async function writeData(data, prefix) {
     if (!data || typeof data !== "object") return;
     const prefixes = resolvePrefix(this, prefix);
     for (const name of Array.isArray(prefixes) ? prefixes : [prefixes]) {
-        const prefix = keyPrefix(name);
-        if (name && !Object.hasOwn(data, name)) continue;
-        await setData({ form: this, prefix, data: name ? data[name] : data });
+        const attribute = keyPrefix(name) + "key";
+        for (const field of fields(this, name, "set")) {
+            const key = field.getAttribute(attribute);
+            if (!key || typeof field.setValue !== "function") continue;
+            const path = pathFor(name, key);
+            if (path.split(/[.\\[\\]]/).some(part => ["__proto__", "constructor", "prototype"].includes(part))) continue;
+            const value = key === "{}" ? (name ? data[name] : data) : getValueFromObject(data, path);
+            if (value !== undefined) await field.setValue(value, true);
+        }
     }
 }
 
-// TODO: Define how collected data is passed to a declarative destination or
-// subsequent operation. For now the action only collects data and stops.
-function registerActions(element) {
-    const prefix = resolvePrefix(element);
-    for (const name of Array.isArray(prefix) ? prefix : [prefix]) {
-        if (typeof name !== "string" || !name) continue;
-        Actions.init({
-            name,
-            callback: async action => {
-                let target = action.element.closest(selector);
-                while (target) {
-                    const prefixes = resolvePrefix(target);
-                    if ((Array.isArray(prefixes) ? prefixes : [prefixes]).includes(name)) {
-                        await target.getData(name);
-                        return;
-                    }
-                    target = target.parentElement?.closest(selector);
-                }
-            }
-        });
-    }
+function actionPrefix(parameter) {
+    if (parameter == null || !parameter.trim()) return undefined;
+    let value = parameter.trim();
+    if (value.startsWith("`") && value.endsWith("`")) value = value.slice(1, -1);
+    const names = value.split(",").map(name => name.trim());
+    return names.length === 1 ? names[0] : names;
 }
+
+Actions.init({
+    name: "send",
+    callback: async action => {
+        const prefix = actionPrefix(action.params);
+        const source = action.element.closest(selector);
+        if (!source || typeof source.getData !== "function")
+            throw new Error("No data-key source for send.");
+        const data = await source.getData(prefix);
+        if (typeof data.execute !== "string" || !data.execute)
+            throw new Error("Send requires an execute property.");
+        data.uuid ??= uuid();
+        const response = await Socket.send(data);
+        if (!response || response.uuid !== data.uuid)
+            throw new Error("Socket response UUID did not match the request.");
+        if (response.error || response.success === false)
+            throw new Error(response.error?.message || response.error || "Socket request failed.");
+        await source.setData(response, prefix);
+        const destinations = queryElements({ element: action.element, prefix: "send-" });
+        for (const target of destinations) {
+            if (target !== source && typeof target.setData === "function")
+                await target.setData(response, prefix);
+        }
+        action.continue();
+    }
+});
 
 export function initialize(element) {
     if (element.hasAttribute("data-key")) {
         if (!element.getData) element.getData = readData;
         if (!element.setData) element.setData = writeData;
-        registerActions(element);
     } else {
         if (element.getData === readData) delete element.getData;
         if (element.setData === writeData) delete element.setData;
