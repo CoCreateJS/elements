@@ -249,9 +249,10 @@ async function applyFilteredResponse(element, state, response, query, mode, vers
         }
     };
     setResponse(element, state, accumulated);
-    if (typeof element.renderValue === "function") {
-        await element.renderValue(accumulated);
-    } else if (binding.key) {
+    if (typeof element.renderData === "function") {
+        await element.renderData(accumulated);
+    }
+    if (binding.key) {
         if (binding.uuid) await setValue(element, accumulated, state, behavior);
         else {
             const value = resolveValue(element, accumulated, binding, records, true);
