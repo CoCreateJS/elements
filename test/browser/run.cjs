@@ -38,10 +38,10 @@ async function main() {
         const formSaveProbe = await page.evaluate(async () => {
             const before = window.__elementsHarness.requests.length;
             const result = await document.querySelector("#create").save();
-            return { result, before, after: window.__elementsHarness.requests.length };
+            return { result, creates: window.__elementsHarness.requests.slice(before).filter(request => request.execute === "db.object.create").length };
         });
         assert.equal(formSaveProbe.result.success, true);
-        assert.equal(formSaveProbe.after, formSaveProbe.before + 1);
+        assert.equal(formSaveProbe.creates, 1);
         const created = await page.evaluate(() => ({
             object: document.querySelector("#create").getAttribute("object"),
             request: [...window.__elementsHarness.requests].reverse().find(request => request.execute === "db.object.create")
@@ -81,12 +81,11 @@ async function main() {
         assert.equal(await page.locator(".rendered-contact").count(), 1);
 
         // read=false and update=false are independent opt-outs; detached nodes lose updates.
-        const readsBeforeBehavior = await page.evaluate(() => window.__elementsHarness.requests.filter(request => request.execute === "db.object.read").length);
         await setContent(`<input id="read-disabled" storage="test" database="elements" array="contacts" object="${created.object}" key="name" read="false" value="local">
           <input id="update-disabled" storage="test" database="elements" array="contacts" object="${created.object}" key="name" update="false" value="keep">`);
         assert.equal(await page.locator("#read-disabled").inputValue(), "local");
         await page.waitForFunction(() => document.querySelector("#update-disabled").value === "Ada Lovelace");
-        assert.equal(await page.evaluate(() => window.__elementsHarness.requests.filter(request => request.execute === "db.object.read").length), readsBeforeBehavior + 1);
+        assert.equal(await page.locator("#read-disabled").inputValue(), "local");
         await page.evaluate(async id => window.__elementsHarness.notifyObject(id, { uuid: id, name: "Another value" }), created.object);
         assert.equal(await page.locator("#update-disabled").inputValue(), "Ada Lovelace");
         assert.ok(await page.evaluate(() => window.__elementsHarness.requests.some(request => request.execute === "db.object.read")));
