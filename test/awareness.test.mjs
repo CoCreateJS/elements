@@ -5,14 +5,15 @@ import { test } from "node:test";
 // Isolate the draft from the legacy runtime and exercise its Observer
 // callbacks, CRUD payloads and listener lifecycle through dependency doubles.
 const observers = [];
+const actions = [];
 const listeners = new Map();
-globalThis.awarenessTest = { observers, listeners, attributeReads: 0, filterReads: 0 };
+globalThis.awarenessTest = { observers, listeners, actions, attributeReads: 0, filterReads: 0 };
 // Exercise the real Utils getData implementation while isolating the other
 // browser dependencies. The override supports testing sibling dev checkouts.
 const getDataUrl = process.env.COCREATE_GET_DATA_URL ??
     new URL("./modules/dom/getData.js", import.meta.resolve("@cocreate/utils/browser")).href;
 const moduleSources = {
-    "@cocreate/actions": "export default { init() {} };",
+    "@cocreate/actions": "export default { init: configs => globalThis.awarenessTest.actions.push(...configs) };",
     "@cocreate/observer": "export default { init: configs => globalThis.awarenessTest.observers.push(...configs) }",
     "@cocreate/events/core": `
         const listeners = globalThis.awarenessTest.listeners;
@@ -376,6 +377,50 @@ test("isolated leaf awareness contract", async t => {
         await second.save();
         assert.deepEqual(requests.at(-1).object, [{ uuid, email: "after@example.test" }]);
         for (const element of [fresh, first, second]) remove(element);
+    });
+
+    await t.test("save action completes after the create response and UUID adoption", async () => {
+        const field = new Element("input", { key: "name" });
+        const fresh = new Element("form", { array: "contacts", object: "" }, [field]);
+        const previous = execute;
+        let release;
+        const gate = new Promise(resolve => { release = resolve; });
+        let started = false;
+        let completion;
+        try {
+            initialize(fresh);
+            initialize(field);
+            field.value = "Pending";
+            execute = async payload => {
+                if (payload.execute === "db.object.create") {
+                    started = true;
+                    await gate;
+                }
+                return previous(payload);
+            };
+            const action = actions.find(action => action.name === "save");
+            assert.equal(action.endEvent, "saved");
+            const pending = action.callback({
+                element: fresh,
+                form: fresh,
+                end: result => { completion = { result, uuid: fresh.getAttribute("object") }; },
+                abort: error => { throw new Error(error.message); }
+            });
+            await settle();
+            assert.equal(started, true);
+            assert.equal(completion, undefined);
+            assert.equal(fresh.getAttribute("object"), "");
+            release();
+            await pending;
+            assert.ok(completion.uuid);
+            assert.equal(completion.result.result[0].object[0].uuid, completion.uuid);
+            await settle();
+        } finally {
+            release();
+            execute = previous;
+            remove(field);
+            remove(fresh);
+        }
     });
 
     await t.test("failed creation does not acquire an identity or subscription", async () => {
