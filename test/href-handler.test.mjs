@@ -1,8 +1,7 @@
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const test = require('node:test');
-const vm = require('node:vm');
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import vm from 'node:vm';
 
 function documentStub() {
     const listeners = new Set();
@@ -11,7 +10,7 @@ function documentStub() {
         addEventListener: (type, callback) => listeners.add(callback),
         removeEventListener: (type, callback) => listeners.delete(callback),
         click(target) {
-            const event = { target, prevented: false, preventDefault() { this.prevented = true; } };
+            const event = { target, currentTarget: this, prevented: false, preventDefault() { this.prevented = true; } };
             for (const listener of listeners) listener(event);
             return event;
         }
@@ -28,7 +27,7 @@ async function setup() {
         '@cocreate/utils': { queryElements: () => targets }
     };
     const context = vm.createContext({ document, location, URL, window: { open: (...args) => opened.push(args) } });
-    const module = new vm.SourceTextModule(fs.readFileSync(path.join(__dirname, '../src/hrefHandler.js'), 'utf8'), { context });
+    const module = new vm.SourceTextModule(await readFile(new URL('../src/hrefHandler.js', import.meta.url), 'utf8'), { context });
     await module.link(name => {
         const exports = stubs[name];
         return new vm.SyntheticModule(Object.keys(exports), function () {
@@ -129,4 +128,21 @@ test('applications can replace the href hook after the feature loads', async () 
     f.module.disableHref(button);
     f.module.enableHref(button);
     assert.equal(f.actions.href, custom);
+});
+
+test('disabled navigation prevents default even for non-link clicks', async () => {
+    const f = await setup();
+    const button = f.element();
+    f.module.disableHref(button);
+    assert.equal(f.document.click(button).prevented, true);
+    f.module.enableHref(button);
+    assert.equal(f.document.click(button).prevented, false);
+});
+
+test('same URL and equivalent index.html do not navigate', async () => {
+    const f = await setup();
+    for (const href of ['/', '/index.html']) {
+        assert.equal(f.document.click(f.element({ href })).prevented, true);
+        assert.equal(f.location.href, 'https://example.test/');
+    }
 });
