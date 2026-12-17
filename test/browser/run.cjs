@@ -26,9 +26,11 @@ async function main() {
     try {
         await page.goto(`http://127.0.0.1:${server.address().port}/`);
         await page.evaluate(() => window.__elementsReady);
+        // Preserve the initialized document and its delegated event listeners.
+        const setContent = html => page.evaluate(markup => { document.body.innerHTML = markup; }, html);
 
         // CRUD creation adopts the DB UUID, then saves subsequent changes by update.
-        await page.setContent(`<form id="create" storage="test" database="elements" array="contacts" object="">
+        await setContent(`<form id="create" storage="test" database="elements" array="contacts" object="">
           <input id="name" key="name" value="Ada">
           <input id="tags" key="tags[]" value="math">
         </form>`);
@@ -67,7 +69,7 @@ async function main() {
         assert.equal(await page.locator("#name").inputValue(), "Grace Hopper");
 
         // Actual Render owns the source method; Elements delivers the DB response.
-        await page.setContent(`<template id="contact-template" render-key="$data.object" render-as="contact">
+        await setContent(`<template id="contact-template" render-key="$data.object" render-as="contact">
           <article class="rendered-contact">$contact.name</article>
         </template>
         <div id="render-source" storage="test" database="elements" array="contacts" render-query="$document #contact-template"></div>`);
@@ -80,7 +82,7 @@ async function main() {
 
         // read=false and update=false are independent opt-outs; detached nodes lose updates.
         const readsBeforeBehavior = await page.evaluate(() => window.__elementsHarness.requests.filter(request => request.execute === "db.object.read").length);
-        await page.setContent(`<input id="read-disabled" storage="test" database="elements" array="contacts" object="${created.object}" key="name" read="false" value="local">
+        await setContent(`<input id="read-disabled" storage="test" database="elements" array="contacts" object="${created.object}" key="name" read="false" value="local">
           <input id="update-disabled" storage="test" database="elements" array="contacts" object="${created.object}" key="name" update="false" value="keep">`);
         assert.equal(await page.locator("#read-disabled").inputValue(), "local");
         await page.waitForFunction(() => document.querySelector("#update-disabled").value === "Ada Lovelace");
@@ -90,7 +92,7 @@ async function main() {
         assert.ok(await page.evaluate(() => window.__elementsHarness.requests.some(request => request.execute === "db.object.read")));
 
         // save=false blocks explicit writes; realtime=true saves user input, not programmatic assignment.
-        await page.setContent(`<input id="save-disabled" storage="test" database="elements" array="contacts" object="${created.object}" key="name" save="false" value="blocked">
+        await setContent(`<input id="save-disabled" storage="test" database="elements" array="contacts" object="${created.object}" key="name" save="false" value="blocked">
           <input id="realtime" storage="test" database="elements" array="contacts" object="${created.object}" key="name" realtime="true">`);
         await page.waitForFunction(() => document.querySelector("#realtime").value === "Ada Lovelace");
         const beforeBlockedSave = await page.evaluate(() => window.__elementsHarness.requests.length);
@@ -113,7 +115,7 @@ async function main() {
         assert.equal(retrySave.object[0].name, "Retry value");
 
         // A real same-origin nested browsing context relays user events and tracks the clicked node.
-        await page.setContent(`<iframe id="frame" srcdoc="<button id='inside'>inside</button>"></iframe>`);
+        await setContent(`<iframe id="frame" srcdoc="<button id='inside'>inside</button>"></iframe>`);
         const frame = page.frameLocator("#frame");
         await frame.locator("#inside").click();
         await page.waitForFunction(() => document.querySelector("#frame").clickedElement?.id === "inside");
@@ -134,7 +136,7 @@ async function main() {
         assert.deepEqual(await page.evaluate(() => window.__frameClicks), ["replacement"]);
 
         // An opaque sandboxed document is not accessible to the parent relay.
-        await page.setContent(`<iframe id="opaque" sandbox srcdoc="<button>opaque</button>"></iframe>
+        await setContent(`<iframe id="opaque" sandbox srcdoc="<button>opaque</button>"></iframe>
           <button id="outside">outside</button>`);
         await page.frameLocator("#opaque").locator("button").click();
         assert.equal(await page.evaluate(() => document.querySelector("#opaque").contentDocument), null);
@@ -142,7 +144,7 @@ async function main() {
         assert.equal(await page.evaluate(() => document.clickedElement?.id), "outside");
 
         // Independent data-key namespaces work without a DB binding.
-        await page.setContent(`<form id="data" data-key="stripe"><input stripe-key="$data.execute" value="stripe.charge"><input stripe-key="amount" value="42"></form>`);
+        await setContent(`<form id="data" data-key="stripe"><input stripe-key="$data.execute" value="stripe.charge"><input stripe-key="amount" value="42"></form>`);
         await page.waitForFunction(() => typeof document.querySelector("#data").getData === "function");
         const data = await page.evaluate(() => document.querySelector("#data").getData());
         assert.equal(data.execute, "stripe.charge");
@@ -151,14 +153,13 @@ async function main() {
         assert.equal(await page.locator("[stripe-key=amount]").inputValue(), "99");
 
         // Form reset uses setValue and does not replace the resource identity.
-        await page.setContent(`<form id="reset" storage="test" database="elements" array="contacts" object="${created.object}"><input id="reset-name" key="name" value="before"><button type="reset">Reset</button></form>`);
+        await setContent(`<form id="reset" storage="test" database="elements" array="contacts" object="${created.object}"><input id="reset-name" key="name" value="before"><button type="reset">Reset</button></form>`);
         await page.locator("button[type=reset]").click();
         assert.equal(await page.locator("#reset").getAttribute("object"), created.object);
         assert.equal(await page.locator("#reset-name").inputValue(), "");
 
-        // Known production defect: delete must dispatch explicitly, not call an element.delete method.
-        // Keep the intended contract here; this assertion is expected to fail until the action is corrected.
-        await page.setContent(`<button id="delete" storage="test" database="elements" array="contacts" object="${created.object}" actions="delete">Delete</button>`);
+        // Explicit delete dispatches through Actions without an element.delete method.
+        await setContent(`<button id="delete" storage="test" database="elements" array="contacts" object="${created.object}" actions="delete">Delete</button>`);
         await page.waitForTimeout(50);
         const beforeDelete = await page.evaluate(() => window.__elementsHarness.requests.filter(request => request.execute === "db.object.delete").length);
         await page.locator("#delete").click();
