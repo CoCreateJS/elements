@@ -1,5 +1,4 @@
 import "@cocreate/element-prototype";
-import Actions from "@cocreate/actions";
 import Observer from "@cocreate/observer";
 import { SocketClient as Socket } from "@cocreate/socket";
 import { dotNotationToObject, getValueFromObject, queryData, uuid } from "@cocreate/utils";
@@ -269,8 +268,6 @@ function removeSocketOn(root) {
         socketOnElements.delete(element);
     }
 }
-
-Actions.init({ name: "send", callback: send });
 
 initializeSocketOn();
 initializeSocketStatus();
