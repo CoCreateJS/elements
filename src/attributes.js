@@ -10,7 +10,7 @@ export const attributes = {
     object: "object",
     key: "key",
     db: "isDb",
-    crdt: "isCrdt",
+    collaborative: "isCollaborative",
     realtime: "isRealtime",
     save: "isSave",
     update: "isUpdate",
