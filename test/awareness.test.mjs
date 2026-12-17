@@ -937,6 +937,68 @@ test("isolated leaf awareness contract", async t => {
         } finally { release(); remove(target); execute = previous; }
     });
 
+    await t.test("disconnected filtered target ignores a pending read and releases subscriptions", async () => {
+        const target = new Element("div", { array: "contacts", object: "", "filter-limit": "2" });
+        const previous = execute;
+        let release;
+        const pending = new Promise(resolve => { release = resolve; });
+        let deliveries = 0;
+        target.renderData = async () => { deliveries++; };
+        execute = async payload => {
+            const late = payload.filter.limit === 3;
+            if (late) await pending;
+            const uuid = late ? "detached-late" : "detached-initial";
+            return { ...payload, success: true, object: [{ uuid }],
+                awareness: ["branch-" + uuid, uuid], filter: { ...payload.filter, index: 1, count: 1 } };
+        };
+        try {
+            await initialize(target);
+            await settle();
+            assert.equal(deliveries, 1);
+            assert.equal(listeners.get("awareness.branch-detached-initial")?.size, 1);
+            const before = requests.length;
+            const reading = target.setFilter({ limit: 3 });
+            await settle();
+            assert.ok(requests.slice(before).some(request => request.filter?.limit === 3));
+            target.isConnected = false;
+            mutate("awarenessRemovedNodes", target);
+            assert.equal(listeners.has("awareness.branch-detached-initial"), false);
+            release();
+            await reading;
+            assert.equal(deliveries, 1);
+            assert.equal(listeners.has("awareness.branch-detached-late"), false);
+            for (const key of ["awareness", "data", "read", "save", "setFilter"])
+                assert.equal(target[key], undefined);
+        } finally { release(); remove(target); execute = previous; }
+    });
+
+    await t.test("disconnected creation target does not adopt a late UUID", async () => {
+        const target = new Element("input", { array: "contacts", object: "", key: "name" });
+        const previous = execute;
+        let release;
+        const pending = new Promise(resolve => { release = resolve; });
+        execute = async payload => {
+            await pending;
+            return { ...payload, success: true, object: [{ uuid: "detached-created", name: "Saved" }] };
+        };
+        try {
+            initialize(target);
+            target.value = "Saved";
+            const before = requests.length;
+            const saving = target.save();
+            await settle();
+            assert.equal(requests.slice(before).filter(request => request.execute === "db.object.create").length, 1);
+            target.isConnected = false;
+            mutate("awarenessRemovedNodes", target);
+            release();
+            assert.equal((await saving).success, true);
+            assert.equal(target.getAttribute("object"), "");
+            assert.equal(target.awareness, undefined);
+            assert.equal(target.save, undefined);
+            assert.equal(listeners.has("awareness.detached-created"), false);
+        } finally { release(); remove(target); execute = previous; }
+    });
+
     await t.test("concurrent saves of a new form share one creation", async () => {
         const field = new Element("input", { key: "name" });
         const owner = new Element("form", { array: "contacts", object: "" }, [field]);
