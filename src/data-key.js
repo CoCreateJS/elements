@@ -28,9 +28,9 @@ async function readData(prefix) {
     return data;
 }
 
-async function writeData(data) {
+async function writeData(data, prefix) {
     if (!data || typeof data !== "object") return;
-    const prefixes = resolvePrefix(this);
+    const prefixes = resolvePrefix(this, prefix);
     for (const name of Array.isArray(prefixes) ? prefixes : [prefixes]) {
         const prefix = keyPrefix(name);
         if (name && !Object.hasOwn(data, name)) continue;
