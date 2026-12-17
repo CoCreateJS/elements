@@ -1,438 +1,177 @@
 # @cocreate/elements
 
-Bind any HTML element directly to your data using HTML5 attributes. An element declares *where its value lives* — a storage, database, array, document, and key — and the module handles the rest: reading the value in, writing changes back, and keeping it synchronized in realtime as other clients and servers broadcast updates. There is no query code, no fetch layer, and no view model. The markup is the data binding.
-
----
-
-## Documentation
-
-For a complete guide and working demo refer to the [documentation](https://CoCreateJS.com/docs/elements).
-
-## Table of Contents
-
-* [Features](#features)
-* [Installation](#installation)
-* [Usage](#usage)
-* [How it Works](#how-it-works)
-* [The Data Scope](#the-data-scope)
-* [Core Attributes](#core-attributes)
-* [Behavior Attributes](#behavior-attributes)
-* [Key Expressions](#key-expressions)
-* [Value Pipeline](#value-pipeline)
-* [Forms](#forms)
-* [Filtering and Lists](#filtering-and-lists)
-* [Realtime Synchronization](#realtime-synchronization)
-* [Actions](#actions)
-* [Element Methods](#element-methods)
-* [JavaScript API](#javascript-api)
-* [Behavior Notes](#behavior-notes)
-* [Announcements](#announcements)
-* [Roadmap](#roadmap)
-* [How to Contribute](#how-to-contribute)
-* [About](#about)
-* [License](#license)
-
----
-
-## Features
-
-* **Declarative Data Binding:** Point an element at a document field and it reads, renders, and persists that field without any application code.
-* **Automatic CRUD Resolution:** The operation is inferred from the attributes present, so the same markup creates a record when it has no id and updates it when it does.
-* **Realtime Two-Way Sync:** Elements update their bound values when CRUD changes arrive through server-side awareness routing.
-* **Batched Reads:** Elements sharing a scope are collected into a single query, so a document bound across twenty fields performs one read.
-* **Forms as Documents:** A form groups fields into one payload, propagates its scope to its children, and saves them as a single operation.
-* **Value Transformation Pipeline:** Type coercion, prefixes, suffixes, replacements, casing, and encoding are applied on the way in and out.
-* **Filter Integration:** Works with `@cocreate/filter` to drive queries, sorting, pagination, and infinite scroll from markup.
-* **Action Integration:** Registers `save`, `delete`, and `reset` so persistence composes into action chains.
-* **Automatic Binding:** Elements inserted later, including rendered templates, are initialized automatically.
-
----
+Declarative HTML data binding, independent data collection, form handling, iframe event relay and navigation for CoCreateJS.
 
 ## Installation
-
-```bash
-npm install @cocreate/elements
-```
 
 ```bash
 yarn add @cocreate/elements
 ```
 
-### CDN
-
-```html
-<script src="https://cdn.CoCreateJS.com/elements/latest/CoCreate-elements.min.js"></script>
+```js
+import elements from "@cocreate/elements";
 ```
 
----
+Importing the module initializes its features and registers Observer and Actions integrations. Database bindings require an initialized CoCreate DB client at `window.CoCreate.db`. Element Prototype supplies value methods.
 
-## Usage
-
-### Display a Value
+## Database bindings
 
 ```html
-<span array="users" object="64b9a32e18f21bc56789abcd" key="name"></span>
-```
-
-The element reads the `name` field of that document and renders it. If the document changes anywhere in the system, the element updates.
-
-### Edit a Value
-
-```html
-<input
-	array="users"
-	object="64b9a32e18f21bc56789abcd"
-	key="email"
-	realtime="true" />
-```
-
-With `realtime`, every keystroke persists the field. Without it, the value is saved when a `save` action runs.
-
-### Group Fields Into a Document
-
-```html
-<form array="users" object="64b9a32e18f21bc56789abcd">
-	<input key="name" />
-	<input key="email" />
-	<textarea key="bio"></textarea>
-
-	<button actions="save">Save</button>
+<form storage="dev" database="app" array="contacts" object="contact-uuid">
+    <input key="name">
+    <input key="email" realtime="true">
+    <button type="button" actions="save">Save</button>
 </form>
 ```
 
-The form propagates its scope to every field, so each input only declares its `key`. Saving sends one payload containing all three fields.
+The deepest declared resource determines the operation type: object, array, database or storage. An object binding requires an array. Form fields inherit the form resource unless they declare an independent resource (an independent object requires its own array). Resource identifiers are strings; an explicitly empty identifier denotes creation, while `pending` is not a valid binding.
 
-### Create a Record
+| Attribute | Purpose |
+| --- | --- |
+| storage, database, array, object | Resource hierarchy |
+| key | Field path or expression |
+| host, organizationid, apikey | Request scope |
+| broadcast, broadcast-sender, broadcast-client | Broadcast options |
+| namespace, room | Request routing options |
+| db="false" | Disable database binding |
+| read="false" | Skip reads |
+| update="false" | Skip incoming awareness updates |
+| save="false" | Disable writes |
+| realtime="true" | Save on input |
+| collaborative="true" | Leave existing object input writes to collaborative handling |
+| upsert="true" | Enable upsert on update |
+
+Programmatic value assignment uses the skip flag to avoid feedback writes.
+
+### Create and update
 
 ```html
-<form array="users" object>
-	<input key="name" />
-	<input key="email" />
-
-	<button actions="save, reset">Create</button>
+<form array="contacts" object="">
+    <input key="name">
+    <button type="button" actions="save">Create</button>
 </form>
 ```
 
-An empty `object` attribute means "no document yet". On save the module issues a create, then writes the new id back into the form and its fields, so subsequent saves update the same record.
+Successful creation adopts the returned UUID on the resource owner. Subsequent saves update that resource. Saving a form collects its owned fields; saving an individual field can update that field independently. Database resource payloads use arrays of records, including single-record requests.
 
-### Render a List
+### Keys and delivery
+
+| Key | Meaning |
+| --- | --- |
+| name | Field |
+| profile.city | Nested field |
+| tags[0] | Array member |
+| {} | Whole record |
+| $data | Complete response |
+| $data.filter.count | Response metadata |
+| $object | Object result collection |
+| $object[0].name | Result field |
+
+Other expressions beginning with `$` are delegated to Evaluate with record, records and response in scope. Unresolved expressions do not overwrite existing values. Native DB update instructions are processed by DB, not by an independent Elements update engine.
+
+Delivery uses the first applicable method: `renderData(response)`, `setData(response)`, or `setValue(value, true)` for a resolved field. Render and component implementations own their respective rendering and value behavior.
+
+### Filtering and awareness
 
 ```html
-<div
-	array="users"
-	object
-	filter-query-key="status"
-	filter-query-value="active"
-	filter-limit="20"
-	filter-sort-key="name"
-	render-query="[template]">
-	<div template>
-		<span>{{object.name}}</span>
-		<span>{{object.email}}</span>
-	</div>
+<div array="contacts" object="" filter-limit="20" render-query="[template]">
+    <div template>
+        <span key="name"></span>
+    </div>
 </div>
 ```
 
-### Delete a Record
+Filter owns query configuration. Awareness manages the loaded collection window, including append, UUID deduplication and branch refresh. Render owns template rendering; load Render separately when using its features. The template above illustrates the binding structure, not a standalone Render installation.
+
+DB responses supply awareness references. Elements listens to shared Events for matching references and refreshes filtered collections through local-only reads. Removing or rebinding elements removes their obsolete local listeners. Transport-level recipient routing is outside Elements.
+
+## Independent data-key containers
+
+Data collection does not require a database resource.
 
 ```html
-<button
-	array="users"
-	object="64b9a32e18f21bc56789abcd"
-	actions="delete">
-	Delete
-</button>
-```
-
-Multiple targets can be selected with `delete-query`. Each target declares its
-own CRUD scope; object targets sharing the same storage, database, and array are
-sent in one delete request.
-
-```html
-<button
-	actions="delete"
-	delete-query="$document [data-delete]:checked[]">
-	Delete selected
-</button>
-
-<input
-	type="checkbox"
-	data-delete
-	array="users"
-	object="64b9a32e18f21bc56789abcd" />
-```
-
----
-
-## How it Works
-
-1. On load the module scans for elements declaring `storage`, `database`, `array`, or `render-json`.
-2. Each element's attributes are parsed into a normalized CRUD payload, and its **type** is inferred from which attributes are present.
-3. A **dataKey** is generated from the scope, and every element sharing that key is grouped together. Field-level `key` is deliberately excluded from document-scope keys so all fields of one document share a single scope.
-4. CRUD responses include awareness references. Socket and Cluster track which clients, workers and peer servers have received data for those references.
-5. Reads are debounced and batched, so one query serves every element in the scope.
-6. The response is distributed to each element, which extracts its own field and renders it through the value pipeline.
-7. Editable elements listen for input. When `realtime` is enabled, changes persist automatically.
-8. Writes resolve to a create or an update depending on whether an id is present, and the resulting id is propagated back into the markup.
-
----
-
-## The Data Scope
-
-Attributes describe a hierarchy, from the storage provider down to a single field.
-
-| Level | Attribute | Description |
-| ----- | --------- | ----------- |
-| Storage | `storage` | Storage provider or alias |
-| Database | `database` | Database name |
-| Array | `array` | Collection, table, or dataset |
-| Index | `index` | Index within the array |
-| Object | `object` | Document id, empty for a new document |
-| Key | `key` | Field within the document |
-
-The **type** of operation is inferred from the deepest level present:
-
-| Attributes Present | Inferred Type |
-| ------------------ | ------------- |
-| `object` or `key` (with `array`) | `object` |
-| `index` (with `array`) | `index` |
-| `array` | `array` |
-| `database` | `database` |
-| `storage` | `storage` |
-
-Any of these may hold a comma separated list to target several scopes at once.
-
-```html
-<div array="users, admins" key="name"></div>
-```
-
----
-
-## Core Attributes
-
-| Attribute | Description |
-| --------- | ----------- |
-| `storage` | Storage provider targeted by the operation |
-| `database` | Database name, defaults to the organization |
-| `array` | Collection or table name |
-| `index` | Index scope within the array |
-| `object` | Document id. Empty creates a new document, `ObjectId()` generates one, `pending` marks a create in flight |
-| `key` | Field path within the document |
-| `organizationId` | Tenant identifier |
-| `host` | Host context |
-| `apikey` | API key used for the operation |
-| `room` | Realtime room scope |
-| `reference` | When `false`, strips storage metadata from the returned object |
-
----
-
-## Behavior Attributes
-
-Each of these accepts `"false"` to opt out, and most default to enabled.
-
-| Attribute | Description |
-| --------- | ----------- |
-| `crud="false"` | Excludes the element from binding entirely |
-| `read="false"` | Element never reads, it only writes |
-| `save="false"` | Element never writes, it only reads |
-| `update="false"` | Element ignores incoming updates after its first read |
-| `listen="false"` | Element ignores broadcasts, but still accepts its own reads |
-| `delete` | Marks the element as a delete target |
-| `upsert` | Creates the document if it does not exist when updating |
-| `realtime="true"` | Persists on every input event |
-| `crdt="true"` | Routes text edits through collaborative merge instead of overwriting |
-| `broadcast="false"` | Suppresses broadcasting the change to other clients |
-| `broadcast-sender="false"` | Suppresses echoing the change back to the sender |
-| `broadcast-client="false"` | Suppresses propagation to other tabs |
-| `form-attributes="false"` | Prevents the element from inheriting its form's scope |
-| `reset` | Controls reset behavior, see [Forms](#forms) |
-| `splice`, `slice`, `update` | Array mutation modes when the key targets an index |
-
----
-
-## Key Expressions
-
-`key` supports more than a plain field name.
-
-| Expression | Resolves To |
-| ---------- | ----------- |
-| `name` | A top-level field |
-| `profile.address.city` | A nested field via dot notation |
-| `tags[0]` | An array member by index |
-| `{}` | The entire document, for reading or writing whole objects |
-| `tags.$length` | The length of an array field |
-| `$data` | The complete response payload |
-| `$object` / `$array` | The full result collection for the current type |
-
-```html
-<span array="posts" object="64b9a32e18f21bc56789abcd" key="comments.$length"></span>
-```
-
----
-
-## Value Pipeline
-
-Values are transformed on the way in and out by `@cocreate/element-prototype`. These attributes apply to any bound element.
-
-| Attribute | Description |
-| --------- | ----------- |
-| `value-type` | Coerces the value, for example `json`, `html`, `text`, `array`, `number` |
-| `value-prefix` | Prepends a string |
-| `value-suffix` | Appends a string |
-| `value-replace` | Replaces the first match of a pattern |
-| `value-replaceall` | Replaces every match of a pattern |
-| `value-replacement` | Replacement string used by the above |
-| `value-lowercase` | Lowercases the value |
-| `value-uppercase` | Uppercases the value |
-| `value-encode` | Encodes the value, for example base64 or URI |
-| `value-decode` | Decodes the value |
-| `value-remove-query` | Removes matching nodes before reading an HTML value |
-| `value-dispatch` | Clears the value when a query returns no results |
-| `value-bubbles` | Bubbles the synthetic input event |
-| `value-query` | Composes this element's value from other elements |
-| `value-attribute` | Writes the composed value to an attribute instead of the value |
-
-```html
-<textarea
-	array="files"
-	object="64b9a32e18f21bc56789abcd"
-	key="src"
-	value-type="text"
-	value-replaceall="/```html\n|\n```/g"></textarea>
-```
-
----
-
-## Forms
-
-### Scope Inheritance
-
-A form propagates `organizationId`, `host`, `storage`, `database`, `array`, `index`, `object`, and `key` to descendant elements that participate in binding. Add `form-attributes="false"` to an element that must keep its own scope.
-
-### Generated Ids
-
-`object="ObjectId()"` generates a client-side id at initialization, letting related records reference each other before they are persisted.
-
-### Saving
-
-Saving a form collects every bound field into one payload per type and issues a single operation. Saving an individual element inside a form delegates to the form, so a field never writes a partial document by accident.
-
-### Reset
-
-The `reset` attribute controls what a reset preserves.
-
-| Value | Document Id | Value |
-| ----- | ----------- | ----- |
-| omitted | cleared | cleared |
-| `object` | cleared | preserved |
-| `value` | preserved | cleared |
-| `false` | preserved | preserved |
-
-```html
-<input key="organizationId" value="$organizationId" reset="false" hidden />
-```
-
----
-
-## Filtering and Lists
-
-Filter attributes from `@cocreate/filter` compose directly with a bound scope to drive queries, sorting, limits, and pagination.
-
-```html
-<div
-	array="posts"
-	object
-	filter-query-key="status"
-	filter-query-value="published"
-	filter-sort-key="created.on"
-	filter-sort-direction="desc"
-	filter-limit="10"
-	render-query="[template]">
-	<div filter-on="scroll" filter-query="$parent"></div>
-	<article template>{{object.title}}</article>
+<form data-key='["stripe","ai"]'>
+    <input stripe-key="$data.execute" value="stripe.charge">
+    <input stripe-key="amount" value="42">
+    <input ai-key="prompt" value="hello">
+    <button type="button" actions="send(stripe)" send-query="#result">Send</button>
+</form>
+<div id="result" data-key="stripe">
+    <input stripe-key="amount">
 </div>
 ```
 
-A filter element may target another element with `filter-query`, so an input elsewhere on the page can drive a list's query. Changing a filter re-reads the scope and re-renders.
+An empty `data-key` uses ordinary `key` attributes. A named namespace uses `name-key`; a JSON array selects multiple namespaces. Named values are nested under their namespace, except `$data.` paths which address the outer payload. Nested containers own their fields, and template fields are excluded. Global and namespace-specific get-data/set-data="false" flags control direction.
 
----
+```js
+const form = document.querySelector("[data-key]");
+const data = await form.getData("stripe");
+await form.setData({ stripe: { amount: 99 } }, "stripe");
+```
 
-## Realtime Synchronization
+Whole-object assignment uses `{}`. Conflicting collected paths are rejected, and unsafe prototype paths are excluded.
 
-Elements sends ordinary CRUD requests. DB returns awareness references for the requested leaves and their relevant parent branches. Socket and Cluster maintain organization-scoped recipient maps; later CRUD changes use those references to reach interested clients, workers and peer servers, where Elements applies received values to its local bindings.
+### Send and emit
 
-Individual reads use document references; filtered reads also include their resolved parent branch so matching future records can be routed. Elements does not maintain subscription channels or send unsubscribe messages. Removing an element clears its local bindings; transport layers remove recipient awareness when clients or connections disconnect.
+Both actions collect the nearest data-key container, require an execute string, generate a correlation UUID when absent, await a response with the matching UUID, and apply successful responses to the source and selected destinations before continuing the action chain.
 
----
+- `send(stripe)` uses Socket.
+- `emit(stripe)` uses shared Events with await enabled.
+- `send-query` and `emit-query` select additional response destinations.
 
-## Actions
+## Forms and actions
 
-| Action | Completion Event | Behavior |
-| ------ | ---------------- | -------- |
-| `save` | `saved` | Persists the element, or its form when it belongs to one |
-| `delete` | `deleted` | Deletes the bound document, honoring `delete-query` for multiple targets |
-| `reset` | `reset` | Restores the form according to each field's `reset` attribute |
+| Action | Behavior |
+| --- | --- |
+| save | Save the form or targets selected by save-query |
+| delete | Intended explicit deletion of resource targets selected by delete-query, or the action element itself |
+| reset | Clear form fields without changing resource identity |
+| send, emit | Dispatch independent data-key payloads |
+| disableHref, enableHref | Control navigation in selected documents |
+
+**Revision limitation:** The delete action currently calls a missing target method. The browser regression asserts the intended explicit object deletion contract; the implementation must be corrected before release. Do not add an element.delete() method as a workaround.
+
+Reset clears form controls and keyed descendants through setValue("", true), excluding buttons, fieldsets and reset="false" fields. It does not clear the object attribute.
 
 ```html
-<button actions="save, reset">Save and clear</button>
+<form submit-query="#save">
+    <input key="name">
+    <button id="save" type="button" actions="save">Save</button>
+</form>
 ```
 
----
+Enter in eligible single-line inputs clicks the single visible, enabled action target in the same form. The nearest submit-query wins. Invalid targets do not fall through to submission. Modified keystrokes, composition, widgets and multiline controls retain normal behavior. Forms without an action attribute suppress native submission.
 
-## Element Methods
+## Iframes and navigation
 
-Binding attaches methods directly to elements, so imperative code and action chains share one implementation.
+Same-origin iframe events relay upward across adjacent document boundaries, preserving the original target, document and event in event.detail. Documents and frames track clickedElement and hoveredElement. Frame load initializes the replacement document and clears frame interaction state. Cross-origin documents are not accessible.
 
-| Method | Available On | Description |
-| ------ | ------------ | ----------- |
-| `getValue()` | any bound element | Reads the value through the value pipeline |
-| `setValue(value)` | any bound element | Writes the value and dispatches input and change |
-| `read()` | any bound element | Re-reads the element's scope |
-| `save()` | any bound element or form | Persists the element or the whole form |
-| `getData()` | forms | Returns the assembled payload without saving |
-| `getFilter()` / `setFilter()` | filtered elements | Reads or replaces the active filter, re-reading the scope |
-
-```javascript
-const form = document.querySelector("#profile");
-const payload = await form.getData();
-await form.save();
-```
-
----
+Navigation is delegated for dynamically inserted href elements. Actions can defer navigation until their chain completes. Download links retain native handling. enableHref and disableHref accept link-query to select documents or frames; disabled navigation prevents default document clicks.
 
 ## JavaScript API
 
-```javascript
-import elements from "@cocreate/elements";
+```js
+import { awareness, dataKey, formHandler, iframeHandler, hrefHandler, reset } from "@cocreate/elements";
 
-elements.init();
-elements.init(document.querySelector("#profile"));
+await document.querySelector("[object]").read();
+await document.querySelector("[object]").save();
+await reset({ form: document.querySelector("form") });
 ```
 
-| Method | Description |
-| ------ | ----------- |
-| `init(element)` | Initializes an element, a collection, or the whole document |
-| `read(element, data, dataKey)` | Reads a scope and distributes the result |
-| `save(element, action)` | Persists an element or form |
-| `getData(element)` | Assembles the payload for an element or form |
-| `getDataObject(element)` | Normalizes an element's attributes into a CRUD payload |
-| `reset(action)` | Runs reset logic for a form |
-| `setDataType(element, data, action)` | Applies a created record's id back into the markup |
-| `elements`, `keys`, `forms` | Internal registries of bound elements and scopes |
+Methods are installed according to binding: read/save for DB bindings, getData/setData for data-key containers, and filter methods for filtered targets. Value methods come from Element Prototype. The module exports feature namespaces rather than a centralized CRUD registry.
 
----
+## Development and validation
 
-## Behavior Notes
+```bash
+yarn install
+yarn playwright install chromium
+yarn test
+yarn test:browser
+yarn test:all
+yarn build
+```
 
-* An element must declare `storage`, `database`, or `array` to be initialized. A lone `object` or `key` is not a binding, which is why fields inside a form rely on inherited scope.
-* Reads are debounced for 500ms and deduplicated per scope, so many elements binding one document produce a single query.
-* An element reads once per scope. Changing a filter or calling `read()` resets that state.
-* A document id must be a 24 character hexadecimal value, or the placeholders `pending` and `ObjectId()`.
-* Elements rendered on the server carry a `rendered` marker and skip their first client render, preserving server output.
-* Save on input requires `realtime`, and never applies to a `_id` field.
-* When `crdt` is enabled and a document id exists, text edits merge collaboratively rather than overwriting.
-
----
+Use a recent Node version supporting registerHooks and VM modules. The Node suite exercises isolated feature contracts; the browser suite builds its fixture and exercises actual client modules with a simulated DB transport. Validate this revision against compatible sibling module revisions. The revised suites have not yet been fully executed.
 
 ## Announcements
 
@@ -485,29 +224,3 @@ This software is dual-licensed under the GNU Affero General Public License versi
 If you have not purchased a commercial license and intend to use this software for commercial purposes, you are required to sign up for an API key on our website.
 
 
-### Enter shortcuts for action buttons
-
-Set `submit-query` on a form or an inner section to explicitly select the action
-element Enter should click from a single-line input:
-
-```html
-<form>
-    <section submit-query="#next-step">
-        <input name="name" />
-        <button id="next-step" type="button" actions="disabled, validate, save, disabled">Next</button>
-    </section>
-</form>
-```
-
-The nearest `submit-query` within the form wins. Its value uses CoCreate query
-selectors, resolved from the element carrying the attribute. The resolved
-target must have `actions`, belong to the same form, and be visible and enabled.
-No action target is inferred when the attribute is absent. Empty or unresolved
-queries, multiple returned targets, and disabled targets do not fall through to
-native submission. Held Enter does not repeatedly activate the button.
-
-Textareas, selects, editable content, input widgets, composition, modified
-keystrokes, and events already handled by another listener keep their normal
-keyboard behavior. This shortcut calls `.click()`; it does not submit the form
-itself. Existing `action`/`method` handling remains separate, and a submit button
-with `actions` can still preprocess an external submission through its chain.
