@@ -317,23 +317,15 @@ export async function read(element, state = element[stateKey], options, mode = "
     }
     if (!binding.uuid) return;
 
-    const targets = binding.isForm ? [element, ...fields(element)] : [element];
-    const snapshots = targets.map(target => ({
-        target, state: target[stateKey],
-        revision: target[stateKey]?.revision
-    }));
+    const revision = state.revision;
 
     const response = await window.CoCreate.db.execute({
         ...binding.data,
         execute: `db.${binding.type}.read`
     });
 
-    if (element[stateKey] !== state) return response;
-    for (const snapshot of snapshots) {
-        const { target, state, revision } = snapshot;
-        if (target[stateKey] !== state || state?.revision !== revision) continue;
-        await setValue(target, response, state);
-    }
+    if (element[stateKey] === state && state.revision === revision)
+        await setValue(element, response, state);
     return response;
 }
 
@@ -577,11 +569,9 @@ function initializeBinding(element, binding) {
     }
     if (!binding.isForm) element.addEventListener("input", realtime);
 
-    if (binding.owner === element) scheduleRead(element);
-    else {
+    if (binding.owner !== element && !binding.owner[stateKey])
         initialize(binding.owner);
-        scheduleRead(binding.owner);
-    }
+    scheduleRead(element);
 }
 
 // External filter controls may install getFilter on a target after the
