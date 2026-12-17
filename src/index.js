@@ -21,7 +21,6 @@
  * you must obtain a commercial license from CoCreate LLC.
  * For details, visit <https://CoCreateJS.com/licenses/> or contact us at sales@CoCreateJS.com.
  */
-import { getAttributes } from "@cocreate/utils";
 import * as awareness from "./awareness.js";
 import * as dataKey from "./data-key.js";
 import * as formHandler from "./formHandler.js";
@@ -30,7 +29,7 @@ import * as hrefHandler from "./hrefHandler.js";
 
 const { reset } = formHandler;
 
-export { awareness, dataKey, formHandler, iframeHandler, hrefHandler, reset, getAttributes };
+export { awareness, dataKey, formHandler, iframeHandler, hrefHandler, reset };
 
 export default {
     awareness,
@@ -38,6 +37,5 @@ export default {
     formHandler,
     iframeHandler,
     hrefHandler,
-    reset,
-    getAttributes
+    reset
 };
