@@ -109,7 +109,7 @@ function setFilterData(binding, value) {
     else delete binding.data.filter;
 }
 
-function subscribeBranches(element, state, response) {
+function subscribeBranches(element, state, response, append) {
     const { binding } = state;
     if (binding.uuid || !Array.isArray(response.awareness)) return;
     const records = response[binding.type];
@@ -123,6 +123,7 @@ function subscribeBranches(element, state, response) {
     // An empty result in current DB may omit the branch; keep any already
     // resolved references until the binding is removed or replaced.
     if (!events.size) return;
+    if (append) for (const event of state.branchEvents) events.add(event);
     for (const event of state.branchEvents)
         if (!events.has(event)) off(event, state.branchListener);
     for (const event of events)
@@ -131,41 +132,129 @@ function subscribeBranches(element, state, response) {
     element.awareness = state;
 }
 
-async function applyFilteredResponse(element, state, response) {
+// The base filter describes a page, not the accumulated response window.
+function pageStart(query) {
+    return query.startingIndex ?? query.index ?? 0;
+}
+
+function filterCriteria(query) {
+    const { index, startingIndex, limit, count, loadMore, overwrite, ...criteria } = query;
+    return JSON.stringify(criteria);
+}
+
+function setResponse(element, state, response) {
+    // Native elements (e.g. <object>) may already have a data property.
+    // The response always remains accessible through element.awareness.response.
+    if (state.ownsData && element.data === state.response) delete element.data;
+    state.ownsData = false;
+    state.response = response;
+    if (response && !("data" in element)) {
+        element.data = response;
+        state.ownsData = true;
+    }
+}
+
+function pageQuery(state, mode, requested) {
+    const base = state.binding.data.filter;
+    const current = state.response;
+    if (!current || mode === "replace") return { ...base };
+    const { loadMore, overwrite, ...query } = base;
+    if (mode === "append") {
+        const index = current.filter.index;
+        return { ...query, ...(requested?.limit !== undefined ? { limit: requested.limit } : {}),
+            index, startingIndex: index };
+    }
+    const start = current.filter.startingIndex;
+    return { ...query, index: start, startingIndex: start, limit: state.windowLimit };
+}
+
+async function applyFilteredResponse(element, state, response, query, mode, version) {
     const { binding } = state;
-    if (response?.success !== true || !Array.isArray(response[binding.type])) return;
-    subscribeBranches(element, state, response);
+    const type = binding.type;
+    if (response?.success !== true || !Array.isArray(response[type])) return;
+    const append = mode === "append" && !!state.response;
+    subscribeBranches(element, state, response, append);
+
+    const page = response.filter ?? {};
+    const start = page.startingIndex ?? pageStart(query);
+    const end = page.index ?? start + response[type].length;
+    let records = response[type];
+    const previous = state.response;
+    if (append) {
+        // UUIDs are the identity contract. A projection without UUID cannot
+        // be safely deduplicated; retain the returned values in page order.
+        const ids = new Set(previous[type].map(record => record?.uuid).filter(Boolean));
+        records = [...previous[type], ...records.filter(record => {
+            if (!record?.uuid) return true;
+            if (ids.has(record.uuid)) return false;
+            ids.add(record.uuid);
+            return true;
+        })];
+    }
+    const requestedLimit = query.limit ?? 50;
+    if (mode === "replace" || !previous)
+        state.windowLimit = requestedLimit === 0 ? 0 : Math.max(requestedLimit, records.length);
+    else if (state.windowLimit !== 0)
+        state.windowLimit = requestedLimit === 0 ? 0 : Math.max(state.windowLimit, records.length);
+    const { loadMore, overwrite, ...metadata } = { ...query, ...page };
+    const accumulated = {
+        ...response,
+        [type]: records,
+        ...(append && (Array.isArray(previous.awareness) || Array.isArray(response.awareness))
+            ? { awareness: [...new Set([...(previous.awareness ?? []), ...(response.awareness ?? [])])] } : {}),
+        filter: {
+            ...metadata,
+            startingIndex: append ? previous.filter.startingIndex : start,
+            index: end,
+            limit: state.windowLimit
+        }
+    };
+    setResponse(element, state, accumulated);
     if (typeof element.renderValue === "function") {
-        await element.renderValue(response);
+        await element.renderValue(accumulated);
     } else if (binding.key) {
-        if (binding.uuid) await setValue(element, response, state);
+        if (binding.uuid) await setValue(element, accumulated, state);
         else {
-            const records = response[binding.type];
             const values = binding.key === "$length" ? records.length :
                 records.map(record => getValueFromObject(record, binding.key)).filter(value => value !== undefined);
             await element.setValue(Array.isArray(values) && values.length === 1 ? values[0] : values, true);
         }
     }
-    if (element[stateKey] !== state || !element.isConnected) return;
-    // Filter owns its cursor; keep the existing response notification API.
+    if (element[stateKey] !== state || state.readVersion !== version || !element.isConnected) return;
+    // Compatibility bridge for the existing Filter runtime. The element's
+    // response is authoritative; Filter still consumes the cursor for now.
     const cached = filter.filters?.get(element);
-    if (cached && response.filter?.index !== undefined) cached.index = response.filter.index;
-    element.dispatchEvent(new CustomEvent("fetchedData", { bubbles: true, detail: response }));
+    if (cached) {
+        cached.index = accumulated.filter.index;
+        if (accumulated.filter.count !== undefined) cached.count = accumulated.filter.count;
+        else delete cached.count;
+    }
+    element.dispatchEvent(new CustomEvent("fetchedData", { bubbles: true, detail: accumulated }));
 }
 
-export async function read(element, state = element[stateKey], options) {
+async function readFiltered(element, state, options, mode, requested) {
+    const { binding } = state;
+    if (!validFilter(binding.data.filter)) return;
+    const version = ++state.readVersion;
+    const query = pageQuery(state, mode, requested);
+    const response = await window.CoCreate.db.execute({
+        ...binding.data,
+        filter: query,
+        execute: `db.${binding.type}.read`
+    }, options);
+    if (element[stateKey] === state && state.readVersion === version && element.isConnected)
+        await applyFilteredResponse(element, state, response, query, mode, version);
+    return response;
+}
+
+export async function read(element, state = element[stateKey], options, mode = "replace", requested) {
     if (!state || !element.isConnected || element[stateKey] !== state) return;
     const { binding } = state;
     if (binding.filtered) {
-        if (!validFilter(binding.data.filter)) return;
-        const version = ++state.readVersion;
-        const response = await window.CoCreate.db.execute({
-            ...binding.data,
-            execute: `db.${binding.type}.read`
-        }, options);
-        if (element[stateKey] === state && state.readVersion === version && element.isConnected)
-            await applyFilteredResponse(element, state, response);
-        return response;
+        const task = readFiltered(element, state, options, mode, requested);
+        state.pendingRead = task;
+        try { return await task; }
+        finally { if (state.pendingRead === task) delete state.pendingRead; }
     }
     if (!binding.uuid) return;
 
@@ -292,6 +381,7 @@ export function remove(element) {
     }
     for (const event of state.branchEvents ?? []) off(event, state.branchListener);
     if (element.awareness === state) delete element.awareness;
+    if (state.ownsData && element.data === state.response) delete element.data;
     if (state.setFilter && element.setFilter === state.setFilter) delete element.setFilter;
     element.removeEventListener("input", realtime);
     if (element.read === state.read) delete element.read;
@@ -347,7 +437,7 @@ function initializeBinding(element, binding) {
         binding,
         revision: 0,
         readVersion: 0,
-        read: () => read(element, state),
+        read: options => read(element, state, options),
         save: () => save(element, state)
     };
     element[stateKey] = state;
@@ -355,25 +445,56 @@ function initializeBinding(element, binding) {
     element.save = state.save;
 
     if (binding.filtered) {
-        state.setFilter = value => {
+        element.awareness = state;
+        Object.defineProperty(state, "data", { get: () => binding.data });
+        state.setFilter = async value => {
             if (element[stateKey] !== state) return;
-            setFilterData(binding, value);
+            const append = validFilter(value) && value.loadMore === true &&
+                validFilter(binding.data.filter) &&
+                filterCriteria(value) === filterCriteria(binding.data.filter);
+            if (append) {
+                const base = binding.data.filter;
+                // A page always starts at the element's current cursor, even
+                // if Filter's legacy cache contains an older cursor.
+                if (state.pendingRead) await state.pendingRead;
+                if (element[stateKey] !== state || binding.data.filter !== base || !validFilter(base)) return;
+                if (state.response && (state.response.filter.count === undefined ||
+                    state.response.filter.index < state.response.filter.count) &&
+                    state.windowLimit !== 0)
+                    return read(element, state, undefined, "append", value);
+                if (state.response) return;
+            }
+            if (validFilter(value)) {
+                const { loadMore, ...base } = value;
+                if (loadMore) {
+                    // No compatible loaded window: start at the configured
+                    // initial position, not a cursor from an earlier query.
+                    delete base.startingIndex;
+                    base.index = Number.parseInt(element.getAttribute("filter-index"), 10) || 0;
+                }
+                setFilterData(binding, base);
+            } else setFilterData(binding, value);
+            setResponse(element, state, undefined);
             if (!validFilter(binding.data.filter)) {
                 state.readVersion++;
                 for (const event of state.branchEvents) off(event, state.branchListener);
                 state.branchEvents.clear();
-                if (!state.event && element.awareness === state) delete element.awareness;
                 return;
             }
             return element.read();
         };
         element.setFilter = state.setFilter;
         state.branchEvents = new Set();
-        state.branchListener = response => {
+        state.branchListener = async response => {
             if (element[stateKey] !== state || response?.success !== true ||
                 !["create", "update", "delete"].some(operation => response.execute === `db.${binding.type}.${operation}`))
                 return;
-            return read(element, state, { localOnly: true });
+            // Do not discard a load-more page when its branch changes in flight.
+            const base = binding.data.filter;
+            while (state.pendingRead) await state.pendingRead;
+            if (element[stateKey] !== state || binding.data.filter !== base ||
+                !validFilter(base)) return;
+            return read(element, state, { localOnly: true }, "refresh");
         };
     }
 

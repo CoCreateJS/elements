@@ -464,6 +464,109 @@ test("isolated leaf awareness contract", async t => {
         assert.equal(listeners.has("awareness.filter-branch"), false);
     });
 
+    await t.test("loaded window is element-owned; branch refresh uses its original offset and full length", async () => {
+        const target = new Element("div", { array: "contacts", object: "", "filter-limit": "20", "filter-index": "10" });
+        target.getFilter = async () => ({ index: 10, limit: 20 });
+        target.renderValue = async response => { target.renderedResponse = response; };
+        const previous = execute;
+        let records = Array.from({ length: 150 }, (_, index) => ({ uuid: "item-" + index, index }));
+        execute = async payload => {
+            const start = payload.filter.startingIndex ?? payload.filter.index ?? 0;
+            const page = records.slice(start, payload.filter.limit ? start + payload.filter.limit : undefined);
+            return { ...payload, success: true, object: page,
+                awareness: ["pagination-branch", ...page.map(record => record.uuid)],
+                filter: { ...payload.filter, startingIndex: start, index: start + page.length, count: records.length } };
+        };
+        try {
+            await initialize(target);
+            await settle();
+            assert.equal(target.data.object.length, 20);
+            assert.equal(target.data, target.awareness.response);
+            for (let i = 0; i < 4; i++)
+                await target.setFilter({ index: 999, limit: 20, loadMore: true });
+            assert.equal(target.data.object.length, 100);
+            assert.equal(target.data.filter.startingIndex, 10);
+            assert.equal(target.data.filter.index, 110);
+            assert.equal(target.data.filter.count, 150);
+            assert.equal(target.awareness.data.filter.limit, 20);
+            assert.equal(target.renderedResponse, target.data);
+            records.splice(98, 0, { uuid: "inserted", index: 97.5 });
+            await emit("awareness.pagination-branch", { success: true, execute: "db.object.create" });
+            assert.deepEqual(requestOptions.at(-1), { localOnly: true });
+            assert.equal(requests.at(-1).filter.startingIndex, 10);
+            assert.equal(requests.at(-1).filter.index, 10);
+            assert.equal(requests.at(-1).filter.limit, 100);
+            assert.equal(target.data.object[88].uuid, "inserted");
+            assert.equal(target.data.object.length, 100);
+            assert.equal(target.data.filter.count, 151);
+            records.splice(98, 1);
+            await emit("awareness.pagination-branch", { success: true, execute: "db.object.delete" });
+            assert.equal(target.data.object[88].uuid, "item-98");
+            assert.equal(target.data.object.length, 100);
+            await target.setFilter({ index: 10, limit: 20, query: { other: true } });
+            assert.equal(target.data.object.length, 20);
+            assert.equal(target.data.filter.startingIndex, 10);
+            assert.equal(target.data.filter.limit, 20);
+        } finally { remove(target); execute = previous; }
+        assert.equal(target.data, undefined);
+    });
+
+    await t.test("empty windows retain configured limit; native data and disabled data are handled safely", async () => {
+        const target = new Element("object", { array: "contacts", object: "", "filter-limit": "3" });
+        target.data = "native-url";
+        const previous = execute;
+        let records = [];
+        execute = async payload => ({ ...payload, success: true, object: records,
+            awareness: ["empty-window", ...records.map(record => record.uuid)],
+            filter: { ...payload.filter, startingIndex: 0, index: records.length, count: records.length } });
+        try {
+            await initialize(target);
+            await settle();
+            assert.equal(target.data, "native-url");
+            assert.deepEqual(target.awareness.response.object, []);
+            records = [{ uuid: "first" }];
+            await emit("awareness.empty-window", { success: true, execute: "db.object.create" });
+            assert.equal(requests.at(-1).filter.limit, 3);
+            assert.equal(target.awareness.response.object.length, 1);
+            const count = requests.length;
+            await target.setFilter({ index: 0, limit: 3, loadMore: true });
+            assert.equal(requests.length, count, "end of collection must not re-read");
+            await target.setFilter({ isFilter: false });
+            assert.equal(target.awareness.response, undefined);
+        } finally { remove(target); execute = previous; }
+        assert.equal(target.data, "native-url");
+    });
+
+    await t.test("branch refresh waits for an in-flight append; failed refresh keeps the window", async () => {
+        const target = new Element("div", { array: "contacts", object: "", "filter-limit": "2" });
+        const previous = execute;
+        let finishPage;
+        let fail = false;
+        execute = async payload => {
+            const start = payload.filter.startingIndex ?? payload.filter.index ?? 0;
+            if (start === 2) await new Promise(resolve => { finishPage = resolve; });
+            const page = Array.from({ length: payload.filter.limit }, (_, i) => ({ uuid: "r" + (i + start) }));
+            return { ...payload, success: !fail, object: page, awareness: ["pending-branch", ...page.map(record => record.uuid)],
+                filter: { ...payload.filter, startingIndex: start, index: start + page.length, count: 9 } };
+        };
+        try {
+            await initialize(target);
+            await settle();
+            const append = target.setFilter({ index: 2, limit: 2, loadMore: true });
+            await settle();
+            const refresh = emit("awareness.pending-branch", { success: true, execute: "db.object.update" });
+            finishPage();
+            await append;
+            await refresh;
+            assert.equal(target.data.object.length, 4);
+            assert.equal(requests.at(-1).filter.limit, 4);
+            const data = target.data;
+            fail = true;
+            await emit("awareness.pending-branch", { success: true, execute: "db.object.update" });
+            assert.equal(target.data, data);
+        } finally { remove(target); execute = previous; }
+    });
+
     await t.test("attribute removal and CRUD disable clean up", async () => {
         delete standalone.attributes.key;
         mutate("awarenessAttributes", standalone);
