@@ -3,7 +3,6 @@ import {
     forms,
     keys
 } from "./mapRegistry.js";
-import { read, save } from "./crudHandler.js";
 
 import { environment, getDataObject } from "./dataObject.js";
 export { getDataObject } from "./dataObject.js";
@@ -11,7 +10,6 @@ export { getDataObject } from "./dataObject.js";
 function registerFormElement(form, element, data) {
     if (!form || !data?.type) return;
 
-    if (!form.save) form.save = () => save(form);
     if (!form.getData) form.getData = () => getData(form);
 
     let formObject = forms.get(form);
@@ -32,7 +30,7 @@ function registerFormElement(form, element, data) {
 
 /**
  * Registers an element and its generated dataKey into local client maps.
- * Binds element save/read helper methods and associates form context.
+ * Associates form context.
  * 
  * @param {Element} element 
  * @param {Object} data 
@@ -58,8 +56,6 @@ export function initDataKey(element, data) {
     const form = element.form || element.closest?.("form");
     registerFormElement(form, element, data);
 
-    if (!element.read) element.read = () => read(element);
-    if (!element.save) element.save = () => save(element);
 
     return dataKey;
 }
