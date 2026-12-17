@@ -218,7 +218,6 @@ Any of these may hold a comma separated list to target several scopes at once.
 | `index` | Index scope within the array |
 | `object` | Document id. Empty creates a new document, `ObjectId()` generates one, `pending` marks a create in flight |
 | `key` | Field path within the document |
-| `updateName` | Rename target when updating a named scope |
 | `organizationId` | Tenant identifier |
 | `host` | Host context |
 | `apikey` | API key used for the operation |

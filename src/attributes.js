@@ -9,7 +9,6 @@ export const attributes = {
     array: "array",
     object: "object",
     key: "key",
-    updateName: "updateName",
     crud: "isCrud",
     crdt: "isCrdt",
     realtime: "isRealtime",
@@ -39,3 +38,8 @@ if (window.CoCreateConfig.attributes.organizationId === "organizationId" &&
 // Indexing is internal to DB; remove a stale Elements registration.
 if (window.CoCreateConfig.attributes.index === "index")
     delete window.CoCreateConfig.attributes.index;
+
+// Field renames use the native $rename update operator.
+for (const name of ["updateName", "updatename"])
+    if (window.CoCreateConfig.attributes[name] === "updateName")
+        delete window.CoCreateConfig.attributes[name];

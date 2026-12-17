@@ -103,7 +103,7 @@ let execute = async payload => {
         }))
     };
 };
-globalThis.window = { CoCreateConfig: { attributes: { index: "index" } }, CoCreate: { db: { execute: payload => {
+globalThis.window = { CoCreateConfig: { attributes: { index: "index", updateName: "updateName", updatename: "updateName" } }, CoCreate: { db: { execute: payload => {
     requests.push(payload);
     return execute(payload);
 } } } };
@@ -259,6 +259,8 @@ test("isolated leaf awareness contract", async t => {
             ["array", { storage: "production", database: "app", array: "array-id" }, { storage: "production", database: "app" }]
         ];
         assert.equal(Object.hasOwn(window.CoCreateConfig.attributes, "index"), false);
+        assert.equal(Object.hasOwn(window.CoCreateConfig.attributes, "updateName"), false);
+        assert.equal(Object.hasOwn(window.CoCreateConfig.attributes, "updatename"), false);
         for (const [type, attributes, scope] of fixtures) {
             const field = new Element("h1", { ...attributes, key: "name", index: "ignored" });
             initialize(field);
