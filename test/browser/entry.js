@@ -1,3 +1,4 @@
+import "@cocreate/render/client";
 import Elements from "../../src/index.js";
 import ClientDB from "@cocreate/db/client";
 import { emit } from "@cocreate/events/core";

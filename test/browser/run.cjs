@@ -66,6 +66,18 @@ async function main() {
         }, created.object);
         assert.equal(await page.locator("#name").inputValue(), "Grace Hopper");
 
+        // Actual Render owns the source method; Elements delivers the DB response.
+        await page.setContent(`<template id="contact-template" render-key="$data.object" render-as="contact">
+          <article class="rendered-contact">$contact.name</article>
+        </template>
+        <div id="render-source" storage="test" database="elements" array="contacts" render-query="$document #contact-template"></div>`);
+        await page.waitForFunction(() => typeof document.querySelector("#render-source").renderData === "function");
+        await page.evaluate(id => document.querySelector("#render-source").setAttribute("object", id), created.object);
+        await page.waitForFunction(() => document.querySelector(".rendered-contact")?.textContent.trim() === "Ada Lovelace");
+        await page.evaluate(id => window.__elementsHarness.notifyObject(id, { uuid: id, name: "Rendered update" }), created.object);
+        await page.waitForFunction(() => document.querySelector(".rendered-contact")?.textContent.trim() === "Rendered update");
+        assert.equal(await page.locator(".rendered-contact").count(), 1);
+
         // read=false and update=false are independent opt-outs; detached nodes lose updates.
         const readsBeforeBehavior = await page.evaluate(() => window.__elementsHarness.requests.filter(request => request.execute === "db.object.read").length);
         await page.setContent(`<input id="read-disabled" storage="test" database="elements" array="contacts" object="${created.object}" key="name" read="false" value="local">

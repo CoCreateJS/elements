@@ -60,6 +60,7 @@
   },
   "devDependencies": {
     "@cocreate/db": "2.1.2",
+    "@cocreate/render": "^3.1.1",
     "@cocreate/webpack": "^3.0.2",
     "playwright": "1.66.0"
   }
