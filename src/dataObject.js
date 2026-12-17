@@ -5,14 +5,14 @@ export const environment = localStorage.getItem("environment");
 
 /**
  * Parses and normalizes HTML attributes from an element into a canonical CRUD data object.
- * Infers execution type (object, index, array, database, storage, data) dynamically.
+ * Infers execution type (object, array, database, storage, data) dynamically.
  *
  * @param {Element} element
  * @returns {Object|undefined} Normalized data payload object
  */
 export function getDataObject(element) {
     const data = getAttributes(element);
-    const crudType = ["storage", "database", "array", "index", "object"];
+    const crudType = ["storage", "database", "array", "object"];
 
     for (let i = 0; i < crudType.length; i++) {
         if (!checkValue(data[crudType[i]])) return;
@@ -35,9 +35,6 @@ export function getDataObject(element) {
     if (data.object || data.object === "" || data.key || data.key === "") {
         if (!data.array || (data.array && !data.array.length)) return;
         data.type = "object";
-    } else if (data.index || data.index === "") {
-        if (!data.array || (data.array && !data.array.length)) return;
-        data.type = "index";
     } else if (data.array || data.array === "") data.type = "array";
     else if (data.database || data.database === "") data.type = "database";
     else if (data.storage || data.storage === "") data.type = "storage";
@@ -46,7 +43,7 @@ export function getDataObject(element) {
     if (
         environment &&
         !data.database &&
-        ["array", "index", "object"].includes(data.type)
+        ["array", "object"].includes(data.type)
     )
         data.database = environment;
 

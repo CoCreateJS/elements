@@ -56,6 +56,7 @@ class Element {
     }
     hasAttribute(key) { return Object.hasOwn(this.attributes, key); }
     getAttribute(key) { return this.attributes[key] ?? null; }
+    setAttribute(key, value) { this.attributes[key] = String(value); }
     matches(selector) {
         return selector.split(",").some(part => {
             const tag = part.trim().match(/^[a-z]+/i)?.[0];
@@ -90,12 +91,19 @@ class Element {
 }
 
 const requests = [];
-let execute = async payload => ({
-    ...payload,
-    success: true,
-    object: payload.object.map(record => ({ name: "Frank", email: "frank@example.test", ...record }))
-});
-globalThis.window = { CoCreate: { db: { execute: payload => {
+let createdCount = 0;
+let execute = async payload => {
+    const [, type, operation] = payload.execute.split(".");
+    return {
+        ...payload,
+        success: true,
+        [type]: payload[type].map(record => ({
+            name: "Frank", email: "frank@example.test", ...record,
+            ...(operation === "create" ? { uuid: "created-" + ++createdCount } : {})
+        }))
+    };
+};
+globalThis.window = { CoCreateConfig: { attributes: { index: "index" } }, CoCreate: { db: { execute: payload => {
     requests.push(payload);
     return execute(payload);
 } } } };
@@ -242,6 +250,111 @@ test("isolated leaf awareness contract", async t => {
         mutate("awarenessRemovedNodes", late);
         assert.equal(late.read, undefined);
         assert.equal(listeners.get("awareness.four").size, 2);
+    });
+
+    await t.test("storage, database and array resolve the deepest declared resource", async () => {
+        const fixtures = [
+            ["storage", { storage: "storage-id" }, {}],
+            ["database", { storage: "production", database: "database-id" }, { storage: "production" }],
+            ["array", { storage: "production", database: "app", array: "array-id" }, { storage: "production", database: "app" }]
+        ];
+        assert.equal(Object.hasOwn(window.CoCreateConfig.attributes, "index"), false);
+        for (const [type, attributes, scope] of fixtures) {
+            const field = new Element("h1", { ...attributes, key: "name", index: "ignored" });
+            initialize(field);
+            await settle();
+            assert.deepEqual(requests.at(-1), {
+                ...scope, execute: `db.${type}.read`, [type]: [{ uuid: type + "-id" }]
+            });
+            field.value = "Renamed";
+            await field.save();
+            assert.deepEqual(requests.at(-1), {
+                ...scope, execute: `db.${type}.update`, [type]: [{ uuid: type + "-id", name: "Renamed" }]
+            });
+            await emit("awareness." + type + "-id", {
+                success: true, execute: `db.${type}.update`, ...scope,
+                [type]: [{ uuid: type + "-id", name: "Incoming" }]
+            });
+            assert.equal(field.value, "Incoming");
+            remove(field);
+        }
+    });
+
+    await t.test("empty resource creates once, adopts the UUID and subsequent saves update", async () => {
+        const fixtures = [
+            ["storage", {}, {}],
+            ["database", { storage: "production" }, { storage: "production" }],
+            ["array", { storage: "production", database: "app" }, { storage: "production", database: "app" }],
+            ["object", { array: "contacts" }, { array: "contacts" }]
+        ];
+        for (const [type, attributes, scope] of fixtures) {
+            const field = new Element("input", { ...attributes, [type]: "", key: "name", upsert: "true" });
+            const count = requests.length;
+            initialize(field);
+            await settle();
+            assert.equal(requests.length, count, "empty resource must not automatically read");
+            assert.equal(field.awareness, undefined);
+            assert.equal(typeof field.save, "function");
+            field.value = "New";
+            const [result] = await Promise.all([field.save(), field.save()]);
+            const uuid = result[type][0].uuid;
+            assert.equal(field.getAttribute(type), uuid);
+            assert.deepEqual(requests[count], {
+                ...scope, execute: `db.${type}.create`, [type]: [{ name: "New" }]
+            });
+            assert.equal(requests.slice(count).filter(request => request.execute.endsWith(".create")).length, 1);
+            assert.equal(listeners.get("awareness." + uuid).size, 1);
+            await settle();
+            field.value = "Changed";
+            await field.save();
+            assert.deepEqual(requests.at(-1), {
+                ...scope, execute: `db.${type}.update`, upsert: true, [type]: [{ uuid, name: "Changed" }]
+            });
+            remove(field);
+        }
+    });
+
+    await t.test("new form owns creation and coalesces inherited fields", async () => {
+        const first = new Element("input", { key: "name" });
+        const second = new Element("input", { key: "email" });
+        const fresh = new Element("form", { array: "contacts", object: "" }, [first, second]);
+        const count = requests.length;
+        for (const element of [fresh, first, second]) initialize(element);
+        await settle();
+        assert.equal(requests.length, count);
+        first.value = "New name";
+        second.value = "new@example.test";
+        const result = await fresh.save();
+        const uuid = result.object[0].uuid;
+        assert.equal(fresh.getAttribute("object"), uuid);
+        assert.deepEqual(requests[count], {
+            execute: "db.object.create", array: "contacts",
+            object: [{ name: "New name", email: "new@example.test" }]
+        });
+        await settle();
+        assert.equal(requests.slice(count).filter(request => request.execute.endsWith(".read")).length, 1);
+        assert.equal(listeners.get("awareness." + uuid).size, 2);
+        assert.equal(fresh.awareness, undefined);
+        second.value = "after@example.test";
+        await second.save();
+        assert.deepEqual(requests.at(-1).object, [{ uuid, email: "after@example.test" }]);
+        for (const element of [fresh, first, second]) remove(element);
+    });
+
+    await t.test("failed creation does not acquire an identity or subscription", async () => {
+        const field = new Element("input", { array: "contacts", object: "", key: "name" });
+        initialize(field);
+        field.value = "Failed";
+        const previous = execute;
+        execute = async payload => ({ ...payload, success: false, error: ["create failed"] });
+        try {
+            assert.equal((await field.save()).success, false);
+            assert.equal(field.getAttribute("object"), "");
+            assert.equal(field.awareness, undefined);
+        } finally {
+            execute = previous;
+            remove(field);
+        }
     });
 
     await t.test("attribute removal and CRUD disable clean up", async () => {

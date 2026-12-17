@@ -5,10 +5,11 @@ import { getAttributes, getValueFromObject } from "@cocreate/utils";
 import "@cocreate/element-prototype";
 import { attributes } from "./attributes.js";
 
-const formSelector = "form[array][object]";
+const resources = ["object", "array", "database", "storage"];
+const formSelector = resources.map(resource => `form[${resource}]`).join(", ");
 const selector = "[key], " + formSelector;
 const stateKey = Symbol("awarenessBinding");
-const scopeAttributes = new Set(["host", "organizationId", "apiKey", "storage", "database", "array"]);
+const scopeAttributes = ["host", "organizationId", "apiKey"];
 const optionAttributes = new Set(["broadcast", "broadcastSender", "broadcastClient", "namespace", "room", "isUpsert"]);
 const booleanAttributes = new Set(["broadcast", "broadcastSender", "broadcastClient", "isUpsert"]);
 
@@ -22,47 +23,57 @@ function selectAttributes(properties, names) {
 function getBinding(element) {
     const isForm = element.matches("form");
     const form = element.closest("form");
-    const properties = getAttributes(element);
+    let data = getAttributes(element);
+    const ownType = resources.find(type => Object.hasOwn(data, type));
+    // An object inside a form is independently bound only with its own array.
+    const independent = ownType && (ownType !== "object" || Object.hasOwn(data, "array"));
+    const owner = isForm || !form || independent ? element : form;
     const formProperties = form && form !== element ? getAttributes(form) : {};
-    const standalone = !isForm && element.matches("[array][object][key]");
-    const owner = isForm || standalone ? element : form;
-    const resource = owner === element ? properties : formProperties;
+    const resource = owner === element ? data : formProperties;
+    const type = resources.find(type => Object.hasOwn(resource, type));
 
-    if (!owner?.matches("[array][object]") ||
-        disabled(properties.isCrud) || disabled(resource.isCrud)) return;
+    if (!type || disabled(data.isCrud) || disabled(resource.isCrud)) return;
+    const uuid = resource[type];
+    // An explicitly empty resource denotes creation; unresolved values are not
+    // permission to create a record.
+    if (typeof uuid !== "string" || uuid === "pending") return;
 
-    // A form owns the resource path. Independently bound fields can inherit
-    // missing outer scope, but cannot inherit the form's array/object.
-    const scope = {
-        ...(standalone && form ? selectAttributes(formProperties, scopeAttributes) : {}),
-        ...selectAttributes(resource, scopeAttributes)
-    };
-    if (!scope.array || !resource.object || resource.object === "pending") return;
-    const key = isForm ? undefined : properties.key;
-    if (!isForm && !key) return;
+    const key = isForm ? undefined : data.key;
+    const save = !disabled(data.isSave);
+    if (!isForm && (typeof key !== "string" || !key)) return;
 
-    const options = {
-        ...selectAttributes(resource, optionAttributes),
-        ...selectAttributes(properties, optionAttributes)
-    };
-    for (const name of booleanAttributes) {
-        if (Object.hasOwn(options, name))
-            options[name] = enabled(options[name]);
+    // Build the complete data payload once, taking only upstream resources
+    // as the parent scope. The targeted resource is normalized to an array.
+    const parents = resources.slice(resources.indexOf(type) + 1);
+    const scopeNames = new Set([...scopeAttributes, ...parents]);
+    if (owner !== element) {
+        data = { ...resource, ...selectAttributes(data, optionAttributes) };
+    } else if (form && !isForm) {
+        for (const name of scopeNames)
+            if (!Object.hasOwn(data, name) && Object.hasOwn(formProperties, name))
+                data[name] = formProperties[name];
     }
-    const { isUpsert, ...transport } = options;
 
-    return {
-        owner, isForm, key, object: resource.object,
-        scope: { ...scope, ...transport },
-        upsert: isUpsert === true,
-        save: !disabled(properties.isSave)
-    };
+    // Keep the initialized payload itself, removing local behavior flags and
+    // unrelated registered properties rather than re-extracting on execution.
+    for (const name of Object.keys(data))
+        if (!scopeNames.has(name) && !optionAttributes.has(name)) delete data[name];
+    if (type === "object" && !data.array) return;
+    for (const name of booleanAttributes) {
+        if (Object.hasOwn(data, name))
+            data[name] = enabled(data[name]);
+    }
+    const upsert = data.isUpsert === true;
+    delete data.isUpsert;
+    data[type] = [uuid ? { uuid } : {}];
+
+    return { owner, isForm, type, key, uuid, data, upsert, save };
 }
 
 function sameBinding(a, b) {
     return a && b && a.owner === b.owner && a.isForm === b.isForm &&
-        a.key === b.key && a.object === b.object && a.save === b.save &&
-        a.upsert === b.upsert && JSON.stringify(a.scope) === JSON.stringify(b.scope);
+        a.type === b.type && a.key === b.key && a.save === b.save &&
+        a.upsert === b.upsert && JSON.stringify(a.data) === JSON.stringify(b.data);
 }
 
 function fields(form) {
@@ -70,32 +81,26 @@ function fields(form) {
         element.isConnected && element[stateKey]?.binding.owner === form);
 }
 
-function payload(binding, operation, object) {
-    return {
-        ...binding.scope,
-        execute: "db.object." + operation,
-        ...(operation === "update" && binding.upsert ? { upsert: true } : {}),
-        object: [object]
-    };
-}
-
 async function setValue(element, response, state) {
     if (!state || !element.isConnected || element[stateKey] !== state ||
-        response?.success !== true || response.execute === "db.object.delete") return;
+        response?.success !== true) return;
     const { binding } = state;
-    for (const attribute of ["organizationId", "storage", "database", "array"]) {
-        if (binding.scope[attribute] != null && response[attribute] != null &&
-            binding.scope[attribute] !== response[attribute]) return;
+    const { data, type, key, uuid } = binding;
+    if (response.execute === `db.${type}.delete`) return;
+    for (const attribute of ["organizationId", ...resources.slice(resources.indexOf(type) + 1)]) {
+        if (data[attribute] != null && response[attribute] != null &&
+            data[attribute] !== response[attribute]) return;
     }
-    const object = response.object?.find(object => object.uuid === binding.object);
-    if (!object || !binding.key) return;
+    const record = Array.isArray(response[type]) && response[type].find(record => record.uuid === uuid);
+    if (!record || !key) return;
     // Element Prototype marks these input/change events with detail.skip.
-    await element.setValue(getValueFromObject(object, binding.key) ?? "", true);
+    await element.setValue(getValueFromObject(record, key) ?? "", true);
 }
 
 export async function read(element, state = element[stateKey]) {
     if (!state || !element.isConnected || element[stateKey] !== state) return;
     const { binding } = state;
+    if (!binding.uuid) return;
 
     const targets = binding.isForm ? fields(element) : [element];
     const snapshots = targets.map(target => ({
@@ -103,9 +108,10 @@ export async function read(element, state = element[stateKey]) {
         revision: target[stateKey]?.revision
     }));
 
-    const response = await window.CoCreate.db.execute(
-        payload(binding, "read", { uuid: binding.object })
-    );
+    const response = await window.CoCreate.db.execute({
+        ...binding.data,
+        execute: `db.${binding.type}.read`
+    });
 
     if (element[stateKey] !== state) return response;
     for (const snapshot of snapshots) {
@@ -119,8 +125,25 @@ export async function read(element, state = element[stateKey]) {
 export async function save(element, state = element[stateKey]) {
     if (!state || !element.isConnected || element[stateKey] !== state || !state.binding.save) return;
     const { binding } = state;
+    const owner = binding.owner;
+    const ownerState = owner[stateKey];
+    if (!binding.uuid) {
+        // All fields of a new form share one creation lifecycle.
+        if (!ownerState) return;
+        if (ownerState.creating) return ownerState.creating;
+        const creating = saveData(element, state, ownerState);
+        ownerState.creating = creating;
+        try { return await creating; }
+        finally { delete ownerState.creating; }
+    }
 
-    const object = { uuid: binding.object };
+    return saveData(element, state, ownerState);
+}
+
+async function saveData(element, state, ownerState) {
+    const { binding } = state;
+    const { data, type, uuid, owner } = binding;
+    const record = { ...data[type][0] };
     const targets = binding.isForm ? fields(element) : [element];
     for (const target of targets) {
         const field = target[stateKey];
@@ -131,12 +154,31 @@ export async function save(element, state = element[stateKey]) {
             continue;
         const value = await target.getValue();
         if (target[stateKey] !== field || !target.isConnected) return;
-        if (value !== undefined) object[key] = value;
+        if (value !== undefined) record[key] = value;
     }
-    if (element[stateKey] !== state ||
-        !element.isConnected || Object.keys(object).length === 1) return;
+    if (element[stateKey] !== state || owner[stateKey] !== ownerState ||
+        !element.isConnected || Object.keys(record).length === (uuid ? 1 : 0)) return;
 
-    return window.CoCreate.db.execute(payload(binding, "update", object));
+    const response = await window.CoCreate.db.execute({
+        ...data,
+        execute: `db.${type}.${uuid ? "update" : "create"}`,
+        ...(uuid && binding.upsert ? { upsert: true } : {}),
+        [type]: [record]
+    });
+
+    if (!uuid && response?.success === true && owner.isConnected &&
+        owner[stateKey] === ownerState && owner.getAttribute(type) === "") {
+        const created = response[type]?.[0]?.uuid;
+        if (typeof created === "string" && created) {
+            owner.setAttribute(type, created);
+            // Reinitialize immediately so the next save is an update even
+            // before the Observer delivers this attribute mutation.
+            initialize(owner);
+            if (owner.matches("form"))
+                for (const field of owner.querySelectorAll("[key]")) initialize(field);
+        }
+    }
+    return response;
 }
 
 function report(error) {
@@ -155,7 +197,7 @@ function initializeRealtime(element) {
     const state = element[stateKey];
     if (!state) return;
     state.realtime = enabled(element.getAttribute("realtime"));
-    if (element.awareness && state.realtime)
+    if (!state.binding.isForm && state.realtime)
         element.addEventListener("input", realtime);
 }
 
@@ -163,7 +205,7 @@ function initializeRealtime(element) {
 // This is transient per-element state, not a registry.
 function scheduleRead(element) {
     const state = element[stateKey];
-    if (!state || state.pending) return;
+    if (!state?.binding.uuid || state.pending) return;
     state.pending = true;
     queueMicrotask(() => {
         state.pending = false;
@@ -204,8 +246,8 @@ export function initialize(element) {
     element.read = state.read;
     element.save = state.save;
 
-    if (!binding.isForm) {
-        state.event = "awareness." + binding.object;
+    if (!binding.isForm && binding.uuid) {
+        state.event = "awareness." + binding.uuid;
         state.listener = response => {
             if (element[stateKey] !== state) return;
             state.revision++;
@@ -213,8 +255,8 @@ export function initialize(element) {
         };
         element.awareness = state;
         on(state.event, state.listener);
-        initializeRealtime(element);
     }
+    if (!binding.isForm) initializeRealtime(element);
 
     if (binding.owner === element) scheduleRead(element);
     else {

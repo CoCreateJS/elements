@@ -10,7 +10,6 @@ export const attributes = {
     object: "object",
     key: "key",
     updateName: "updateName",
-    index: "index",
     crud: "isCrud",
     crdt: "isCrdt",
     realtime: "isRealtime",
@@ -36,3 +35,7 @@ else setAttributeNames(attributes, false);
 if (window.CoCreateConfig.attributes.organizationId === "organizationId" &&
     !window.CoCreateConfig.attributes.organizationid)
     window.CoCreateConfig.attributes.organizationid = "organizationId";
+
+// Indexing is internal to DB; remove a stale Elements registration.
+if (window.CoCreateConfig.attributes.index === "index")
+    delete window.CoCreateConfig.attributes.index;
