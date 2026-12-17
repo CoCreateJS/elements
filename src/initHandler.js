@@ -2,8 +2,7 @@ import Observer from "@cocreate/observer";
 import filter from "@cocreate/filter";
 
 import { getAttributes } from "@cocreate/utils";
-import { initDataKey, getData, getDataObject } from "./getDataHandler.js";
-import { read, save } from "./crudHandler.js";
+import { initDataKey, getData } from "./getDataHandler.js";
 import { setData } from "./setDataHandler.js";
 import {
     elements,
@@ -73,7 +72,8 @@ export async function init(element) {
  * @returns {Promise<Object|undefined>}
  */
 export async function initElement(el) {
-    let data = getDataObject(el);
+    // Legacy payload construction removed; initialization will be replaced.
+    let data;
     if (!data || !data.type) {
         return;
     }
