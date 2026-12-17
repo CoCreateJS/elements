@@ -530,7 +530,7 @@ async function initializeFilterControl(element) {
         await filter.init(element);
         if (!element.isConnected) return;
         const targets = element.hasAttribute("filter-query")
-            ? queryElements({ element, prefix: "filter" }) : [element];
+            ? queryElements({ element, prefix: "filter-" }) : [element];
         for (const target of targets ?? [])
             if (target?.isConnected && !target[stateKey]?.binding.filtered) initialize(target);
     } catch (error) {

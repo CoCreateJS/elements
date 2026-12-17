@@ -53,7 +53,7 @@ function href(element, context) {
 
 function linkDocuments(element) {
     const targets = element.hasAttribute("link-query")
-        ? queryElements({ element, prefix: "link" }) : [document];
+        ? queryElements({ element, prefix: "link-" }) : [document];
     return new Set(targets.map(target => target.nodeType === 9 ? target :
         target.contentDocument || target.document || target.ownerDocument).filter(Boolean));
 }

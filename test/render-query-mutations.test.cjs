@@ -69,7 +69,7 @@ async function loadSetData(executeLocal) {
 function makeSource(template, getFilter = async () => ({ query: { visible: true }, index: 0, limit: 10 })) {
     return {
         hasAttribute: name => name === 'render-query',
-        queryElements: ({ prefix }) => prefix === 'render' ? [template] : [],
+        queryElements: ({ prefix }) => prefix === 'render-' ? [template] : [],
         getFilter,
         dispatchEvent(event) { this.lastEvent = event; }
     };

@@ -31,7 +31,7 @@ async function init(element) {
  * @param {HTMLElement} element - The element to initialize.
  */
 function initElement(element) {
-	let targets = queryElements({ element, prefix: "value" });
+	let targets = queryElements({ element, prefix: "value-" });
 
 	valueHandler(element, targets, true);
 }

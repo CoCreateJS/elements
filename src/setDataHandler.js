@@ -9,7 +9,7 @@ async function setRenderData(source, data, type) {
     const operation = data?.execute?.split(".").at(-1);
     if (!type || !["read", "create", "update", "delete"].includes(operation)) return;
 
-    const templates = (source.queryElements?.({ prefix: "render" }) ?? [])
+    const templates = (source.queryElements?.({ prefix: "render-" }) ?? [])
         .filter(template => typeof template.render === "function");
     const primaryKey = type === "object" ? "_id" : "name";
     const records = Array.isArray(data[type]) ? data[type] : data[type] ? [data[type]] : [];

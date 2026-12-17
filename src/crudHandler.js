@@ -246,7 +246,7 @@ Actions.init([
             if (action.element.hasAttribute("save-query")) {
                 const targets = queryElements({
                     element: action.element,
-                    prefix: "save"
+                    prefix: "save-"
                 });
 
                 if (!targets.length) {
@@ -295,7 +295,7 @@ Actions.init([
             if (action.element.hasAttribute("delete-query")) {
                 elements = queryElements({
                     element: action.element,
-                    prefix: "delete"
+                    prefix: "delete-"
                 });
             } else {
                 elements = [action.element];
