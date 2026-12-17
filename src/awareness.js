@@ -672,9 +672,27 @@ Actions.init([
 
             try {
                 if (!targets.length) throw new Error("Delete target not found.");
+                // Validate every explicit target before issuing any destructive request.
+                const groups = new Map();
+                for (const target of targets) {
+                    const properties = getAttributes(target);
+                    const { object, array } = properties;
+                    if (typeof object !== "string" || !object.trim() || object === "pending" ||
+                        typeof array !== "string" || !array.trim() || disabled(properties.isDb))
+                        throw new Error("Delete requires an explicit array and existing object UUID.");
+                    const scope = {};
+                    for (const name of [...scopeAttributes, "storage", "database", "array", ...optionAttributes]) {
+                        if (name === "isUpsert" || !Object.hasOwn(properties, name)) continue;
+                        scope[name] = booleanAttributes.has(name) ? enabled(properties[name]) : properties[name];
+                    }
+                    const key = JSON.stringify(scope);
+                    if (!groups.has(key)) groups.set(key, { ...scope, execute: "db.object.delete", object: [] });
+                    const records = groups.get(key).object;
+                    if (!records.some(record => record.uuid === object)) records.push({ uuid: object });
+                }
                 const result = [];
-                for (const target of targets)
-                    result.push(await target.delete());
+                for (const payload of groups.values())
+                    result.push(await window.CoCreate.db.execute(payload));
                 action.end({ result });
             } catch (error) {
                 action.abort({ code: "delete-failed", message: error.message, cause: error });
