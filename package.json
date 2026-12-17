@@ -29,7 +29,9 @@
     "start": "webpack --config webpack.config.js",
     "build": "webpack --mode=production --config webpack.config.js",
     "dev": "webpack --config webpack.config.js --watch",
-    "test:browser": "webpack --config test/browser/webpack.config.cjs && node test/browser/run.cjs"
+    "test:browser": "webpack --config test/browser/webpack.config.cjs && node test/browser/run.cjs",
+    "test": "node --experimental-vm-modules --test test/*.test.mjs",
+    "test:all": "yarn test && yarn test:browser"
   },
   "repository": {
     "type": "git",

@@ -543,6 +543,26 @@ test("isolated leaf awareness contract", async t => {
         assert.equal(listeners.has("awareness.filter-branch"), false);
     });
 
+    await t.test("render consumers receive the complete response independently of sibling labels", async () => {
+        const label = new Element("span", { array: "apps", object: "app-id", key: "name", read: "false" });
+        const table = new Element("div", { array: "apps", object: "app-id", key: "fields", "render-query": "template" });
+        label.value = "server-rendered label";
+        const previous = execute;
+        const record = { uuid: "app-id", name: "Cluster", fields: [{ key: "name", label: "Name" }] };
+        let rendered;
+        table.renderData = async response => { rendered = response; };
+        execute = async payload => ({ ...payload, success: true, object: [record] });
+        try {
+            initialize(label);
+            initialize(table);
+            await settle();
+            assert.equal(label.value, "server-rendered label");
+            assert.equal(rendered.execute, "db.object.read");
+            assert.deepEqual(rendered.object, [record]);
+            assert.equal(table.value, undefined);
+        } finally { remove(label); remove(table); execute = previous; }
+    });
+
     await t.test("loaded window is element-owned; branch refresh uses its original offset and full length", async () => {
         const target = new Element("div", { array: "contacts", object: "", "filter-limit": "20", "filter-index": "10" });
         target.getFilter = async () => ({ index: 10, limit: 20 });
