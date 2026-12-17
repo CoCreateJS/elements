@@ -6,7 +6,7 @@ const path = require("node:path");
 const { chromium } = require("playwright");
 
 async function main() {
-    const fixture = path.join(os.tmpdir(), "cocreate-elements-browser", "fixture.js");
+    const fixture = process.env.COCREATE_ELEMENTS_BROWSER_FIXTURE || path.join(os.tmpdir(), "cocreate-elements-browser", "fixture.js");
     assert.ok(fs.existsSync(fixture), `Missing browser fixture: ${fixture}`);
     const server = http.createServer((request, response) => {
         if (request.url === "/fixture.js") {
@@ -100,24 +100,20 @@ async function main() {
         assert.equal(retrySave.success, true);
         assert.equal(retrySave.object[0].name, "Retry value");
 
-        // Delete is registered as an action, but the target API is absent on this revision.
-        await page.setContent(`<button id="delete" storage="test" database="elements" array="contacts" object="${created.object}" actions="delete">Delete</button>`);
-        await page.waitForTimeout(50);
-        const deleteOutcome = await page.evaluate(() => new Promise(resolve => {
-            const button = document.querySelector("#delete");
-            button.addEventListener("actionsAbort", event => resolve(event.detail.error));
-            setTimeout(() => resolve({ code: "timeout", message: "delete action did not settle" }), 1000);
-            button.click();
-        }));
-        assert.equal(deleteOutcome.code, "delete-failed");
-        assert.match(deleteOutcome.message, /delete is not a function/);
-        assert.equal(await page.evaluate(() => window.__elementsHarness.requests.filter(request => request.execute === "db.object.delete").length), 0);
-
         // A real same-origin nested browsing context relays user events and tracks the clicked node.
         await page.setContent(`<iframe id="frame" srcdoc="<button id='inside'>inside</button>"></iframe>`);
         const frame = page.frameLocator("#frame");
         await frame.locator("#inside").click();
         await page.waitForFunction(() => document.querySelector("#frame").clickedElement?.id === "inside");
+
+        // Independent data-key namespaces work without a DB binding.
+        await page.setContent(`<form id="data" data-key="stripe"><input stripe-key="$data.execute" value="stripe.charge"><input stripe-key="amount" value="42"></form>`);
+        await page.waitForFunction(() => typeof document.querySelector("#data").getData === "function");
+        const data = await page.evaluate(() => document.querySelector("#data").getData());
+        assert.equal(data.execute, "stripe.charge");
+        assert.equal(String(data.stripe.amount), "42");
+        await page.evaluate(() => document.querySelector("#data").setData({ stripe: { amount: "99" } }));
+        assert.equal(await page.locator("[stripe-key=amount]").inputValue(), "99");
 
         // Form reset uses setValue and does not replace the resource identity.
         await page.setContent(`<form id="reset" storage="test" database="elements" array="contacts" object="${created.object}"><input id="reset-name" key="name" value="before"><button type="reset">Reset</button></form>`);
@@ -125,8 +121,20 @@ async function main() {
         assert.equal(await page.locator("#reset").getAttribute("object"), created.object);
         assert.equal(await page.locator("#reset-name").inputValue(), "");
 
+        // Known production defect: delete must dispatch explicitly, not call an element.delete method.
+        // Keep the intended contract here; this assertion is expected to fail until the action is corrected.
+        await page.setContent(`<button id="delete" storage="test" database="elements" array="contacts" object="${created.object}" actions="delete">Delete</button>`);
+        await page.waitForTimeout(50);
+        const beforeDelete = await page.evaluate(() => window.__elementsHarness.requests.filter(request => request.execute === "db.object.delete").length);
+        await page.locator("#delete").click();
+        await page.waitForFunction(before => window.__elementsHarness.requests.filter(request =>
+            request.execute === "db.object.delete").length === before + 1, beforeDelete);
+        const deleted = await page.evaluate(() => window.__elementsHarness.requests.filter(request =>
+            request.execute === "db.object.delete").at(-1));
+        assert.equal(deleted.object[0].uuid, created.object);
+
         assert.deepEqual(errors, [], `Browser errors: ${errors.join(" | ")}`);
-        console.log("Chromium regression: PASS (form create, individual update/retry, UUID correlation, Events awareness, behavior flags, delete gap reproduced, iframe relay, form reset)");
+        console.log("Chromium regression: PASS (form create, individual update/retry, UUID correlation, Events awareness, behavior flags, explicit delete, iframe relay, form reset)");
     } finally {
         await browser.close();
         await new Promise(resolve => server.close(resolve));
