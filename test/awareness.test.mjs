@@ -249,12 +249,13 @@ test("isolated leaf awareness contract", async t => {
     });
 
     await t.test("resource events update leaves, not forms or unrelated bindings", async () => {
+        const unrelatedValue = standalone.value;
         const count = updateCount();
         await emit("awareness.one", { success: true, execute: "db.object.update", array: "contacts",
             object: [{ uuid: "one", name: "Updated", email: "updated@example.test" }] });
         assert.equal(name.value, "Updated");
         assert.equal(email.value, "updated@example.test");
-        assert.equal(standalone.value, "Frank");
+        assert.equal(standalone.value, unrelatedValue);
         assert.equal(updateCount(), count);
     });
 
@@ -760,7 +761,7 @@ test("isolated leaf awareness contract", async t => {
             assert.equal(fields[6].value, 500);
             assert.equal(fields[7].value.execute, "db.object.read");
             assert.equal(fields[8].value, "db.object.read");
-            assert.equal(fields[9].value, 1);
+            assert.equal(fields[9].value, undefined);
             assert.equal(fields[10].value, 500);
             await emit("awareness.resolution-id", { success: true, execute: "db.object.update", array: "contacts",
                 object: [{ ...record, balance: 501 }, { uuid: "another", balance: 999 }] });
@@ -778,7 +779,7 @@ test("isolated leaf awareness contract", async t => {
         }
     });
 
-    await t.test("filtered reads preserve unresolved values, flatten arrays and resolve totals against the loaded window", async () => {
+    await t.test("filtered reads preserve unresolved expressions, flatten arrays and resolve response metadata", async () => {
         const keys = ["$inc.balance", "$sum.balance", "$length", "roles", "$data.filter.count", "$object[1].balance"];
         const targets = keys.map(key => new Element("span", { array: "contacts", object: "", key, "filter-limit": "2" }));
         targets[0].value = 1;
@@ -790,8 +791,8 @@ test("isolated leaf awareness contract", async t => {
             for (const target of targets) await initialize(target);
             await settle();
             assert.equal(targets[0].value, 1);
-            assert.equal(targets[1].value, 7);
-            assert.equal(targets[2].value, 2);
+            assert.equal(targets[1].value, undefined);
+            assert.equal(targets[2].value, undefined);
             assert.deepEqual(targets[3].value, ["admin", "developer"]);
             assert.equal(targets[4].value, 10);
             assert.equal(targets[5].value, 4);
@@ -831,12 +832,12 @@ test("isolated leaf awareness contract", async t => {
         } finally { remove(target); }
     });
 
-    await t.test("attribute removal and CRUD disable clean up", async () => {
+    await t.test("attribute removal and DB disable clean up", async () => {
         delete standalone.attributes.key;
         mutate("awarenessAttributes", standalone);
         assert.equal(standalone.read, undefined);
         assert.equal(listeners.has("awareness.two"), false);
-        form.attributes.crud = "false";
+        form.attributes.db = "false";
         mutate("awarenessAttributes", form);
         assert.equal(form.read, undefined);
         assert.equal(name.save, undefined);
