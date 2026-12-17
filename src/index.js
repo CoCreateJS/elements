@@ -27,21 +27,13 @@ import {
 import Observer from "@cocreate/observer";
 import "./iframeHandler.js";
 import "./data-key.js";
-import {
-    socketActionSelector,
-    socketOnSelector,
-    socketStatusSelector
-} from "./socketSelectors.js";
 import { formSelector } from "./formSelectors.js";
 import { valueQuerySelector } from "./valueQuerySelector.js";
 
-import { elements, forms, keys, debounce } from "./mapRegistry.js"
 
 let hrefHandlerLoading;
-let socketHandlerLoading;
 let formHandlerLoading;
 let valueQueryHandlerLoading;
-const socketSelectors = [socketOnSelector, socketStatusSelector, socketActionSelector].join(", ");
 
 const hrefSelector = "[href], [target]";
 
@@ -82,29 +74,6 @@ function initializeFormHandler() {
     loadFormHandler().catch(error => console.error("CoCreate: unable to load form handler.", error));
 }
 
-function usesSocket(element) {
-    if (element.matches(socketOnSelector) || element.matches(socketStatusSelector)) return true;
-    return (element.getAttribute("actions") || "").split(",").some(action =>
-        action.trim().split("(", 1)[0].trim() === "send"
-    );
-}
-
-function loadSocketHandler(element) {
-    if (!usesSocket(element)) return;
-    if (!socketHandlerLoading) {
-        socketHandlerLoading = import(/* webpackChunkName: "elements-socket-handler" */ "./socketHandler.js")
-            .catch(error => {
-                socketHandlerLoading = undefined;
-                throw error;
-            });
-    }
-    socketHandlerLoading.catch(error => {
-        element.dispatchEvent(new CustomEvent("socketerror", {
-            bubbles: true, detail: { error, element }
-        }));
-    });
-}
-
 Observer.init([
     {
         name: "CoCreateElementsHrefLoaderAddedNodes",
@@ -139,19 +108,6 @@ Observer.init([
         callback: initializeFormHandler
     },
     {
-        name: "CoCreateElementsSocketLoaderAddedNodes",
-        types: ["addedNodes"],
-        selector: socketSelectors,
-        callback: mutation => loadSocketHandler(mutation.target)
-    },
-    {
-        name: "CoCreateElementsSocketLoaderAttributes",
-        types: ["attributes"],
-        attributeFilter: ["socket-on", "socket-status", "actions"],
-        selector: socketSelectors,
-        callback: mutation => loadSocketHandler(mutation.target)
-    },
-    {
         name: "CoCreateElementsValueQueryLoaderAddedNodes",
         types: ["addedNodes"],
         selector: valueQuerySelector,
@@ -177,7 +133,6 @@ function loadActionHandler(element) {
 
 document.querySelectorAll("[actions]").forEach(loadActionHandler);
 if (document.querySelector(hrefSelector)) loadHrefHandler();
-document.querySelectorAll(socketSelectors).forEach(loadSocketHandler);
 if (document.querySelector(formSelector)) initializeFormHandler();
 if (document.querySelector(valueQuerySelector)) loadValueQueryHandler();
 
@@ -266,20 +221,6 @@ export default {
 
 /**
  *
- * @name socket-on
- * @kind attribute
- * @environment client
- */
-
-/**
- *
- * @name socket-status
- * @kind attribute
- * @environment client
- */
-
-/**
- *
  * @name source
  * @kind attribute
  * @environment client
@@ -343,9 +284,7 @@ export default {
  *   "[storage], [database], [array], [render-json]",
  *   "img, [src], [source], [stream]",
  *   "[value-query]",
- *   "form, fieldset",
- *   "[socket-on]",
- *   "[socket-status]"
+ *   "form, fieldset"
  * ]
  * ```
  */
