@@ -875,6 +875,68 @@ test("isolated leaf awareness contract", async t => {
         } finally { release(); remove(target); execute = previous; }
     });
 
+    await t.test("late creation cannot adopt a UUID into a replacement binding", async () => {
+        const target = new Element("input", { array: "contacts", object: "", key: "name" });
+        const previous = execute;
+        let release;
+        const pending = new Promise(resolve => { release = resolve; });
+        execute = async payload => {
+            if (payload.execute === "db.object.create") {
+                await pending;
+                return { ...payload, success: true, object: [{ uuid: "late-created", name: "Old" }] };
+            }
+            return { ...payload, success: true, object: [{ uuid: "replacement", name: "New" }] };
+        };
+        try {
+            initialize(target);
+            target.value = "Old";
+            const before = requests.length;
+            const saving = target.save();
+            await settle();
+            assert.equal(requests.slice(before).filter(request => request.execute === "db.object.create").length, 1);
+            target.setAttribute("object", "replacement");
+            mutate("awarenessAttributes", target);
+            await settle();
+            assert.equal(target.value, "New");
+            release();
+            assert.equal((await saving).success, true);
+            assert.equal(target.getAttribute("object"), "replacement");
+            assert.equal(target.value, "New");
+            assert.equal(listeners.has("awareness.late-created"), false);
+        } finally { release(); remove(target); execute = previous; }
+    });
+
+    await t.test("overlapping filtered reads deliver only the latest response and subscriptions", async () => {
+        const target = new Element("div", { array: "contacts", object: "", "filter-limit": "2" });
+        const previous = execute;
+        let release;
+        const pending = new Promise(resolve => { release = resolve; });
+        target.renderData = async response => { target.renderedResponse = response; };
+        execute = async payload => {
+            const limit = payload.filter.limit;
+            if (limit === 3) await pending;
+            const uuid = "filtered-" + limit;
+            return { ...payload, success: true, object: [{ uuid }],
+                awareness: ["branch-" + uuid, uuid], filter: { ...payload.filter, index: 1, count: 1 } };
+        };
+        try {
+            await initialize(target);
+            await settle();
+            const before = requests.length;
+            const older = target.setFilter({ limit: 3 });
+            await settle();
+            assert.ok(requests.slice(before).some(request => request.filter?.limit === 3));
+            await target.setFilter({ limit: 4 });
+            assert.equal(target.data.object[0].uuid, "filtered-4");
+            release();
+            await older;
+            assert.equal(target.data.object[0].uuid, "filtered-4");
+            assert.equal(target.renderedResponse, target.data);
+            assert.equal(listeners.has("awareness.branch-filtered-3"), false);
+            assert.equal(listeners.get("awareness.branch-filtered-4")?.size, 1);
+        } finally { release(); remove(target); execute = previous; }
+    });
+
     await t.test("concurrent saves of a new form share one creation", async () => {
         const field = new Element("input", { key: "name" });
         const owner = new Element("form", { array: "contacts", object: "" }, [field]);
