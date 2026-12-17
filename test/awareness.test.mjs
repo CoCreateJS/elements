@@ -241,11 +241,9 @@ test("isolated leaf awareness contract", async t => {
         await name.input();
         await email.input({ skip: true });
         email.attributes.realtime = "false";
-        mutate("awarenessRealtime", email);
         await email.input();
         assert.equal(updateCount(), count + 1);
         email.attributes.realtime = "true";
-        mutate("awarenessRealtime", email);
     });
 
     await t.test("resource events update leaves, not forms or unrelated bindings", async () => {
