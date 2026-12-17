@@ -906,6 +906,65 @@ test("isolated leaf awareness contract", async t => {
         } finally { release(); remove(field); remove(owner); execute = previous; }
     });
 
+    await t.test("delete action validates all targets and groups unique UUIDs by scope", async () => {
+        const callback = actions.find(action => action.name === "delete").callback;
+        const button = new Element("button", { "delete-query": "targets" });
+        const target = (object, array = "contacts", extra = {}) =>
+            new Element("div", { array, object, ...extra });
+        const first = target("delete-one");
+        const second = target("delete-two");
+        const other = target("delete-three", "files");
+        let ended, aborted;
+        const action = { element: button, end: value => { ended = value; },
+            abort: value => { aborted = value; } };
+        for (const invalid of [target(""), target("pending"), target("id", ""), target("id", "contacts", { db: "false" })]) {
+            ended = aborted = undefined;
+            button.filterTargets = [first, invalid];
+            const before = requests.length;
+            await callback(action);
+            assert.equal(requests.length, before);
+            assert.equal(ended, undefined);
+            assert.equal(aborted.code, "delete-failed");
+        }
+        ended = aborted = undefined;
+        button.filterTargets = [first, second, first, other];
+        const before = requests.length;
+        await callback(action);
+        assert.equal(aborted, undefined);
+        assert.equal(ended.result.length, 2);
+        assert.deepEqual(requests.slice(before), [
+            { array: "contacts", execute: "db.object.delete", object: [{ uuid: "delete-one" }, { uuid: "delete-two" }] },
+            { array: "files", execute: "db.object.delete", object: [{ uuid: "delete-three" }] }
+        ]);
+    });
+
+    await t.test("failed delete and save responses abort rather than complete the action", async () => {
+        const previous = execute;
+        const failure = { success: false, error: ["rejected"] };
+        const button = new Element("button", { "delete-query": "targets", "save-query": "targets" });
+        const first = new Element("div", { array: "contacts", object: "first" });
+        const second = new Element("div", { array: "files", object: "second" });
+        button.filterTargets = [first, second];
+        let ended, aborted, saves = 0;
+        const action = { element: button, end: value => { ended = value; },
+            abort: value => { aborted = value; } };
+        try {
+            execute = async () => failure;
+            const before = requests.length;
+            await actions.find(action => action.name === "delete").callback(action);
+            assert.equal(requests.length, before + 1);
+            assert.equal(aborted, failure);
+            assert.equal(ended, undefined);
+            aborted = undefined;
+            first.save = async () => { saves++; return failure; };
+            second.save = async () => { saves++; return { success: true }; };
+            await actions.find(action => action.name === "save").callback(action);
+            assert.equal(saves, 1);
+            assert.equal(aborted, failure);
+            assert.equal(ended, undefined);
+        } finally { execute = previous; }
+    });
+
     await t.test("attribute removal and DB disable clean up", async () => {
         delete standalone.attributes.key;
         mutate("awarenessAttributes", standalone);
