@@ -577,9 +577,16 @@ test("isolated leaf awareness contract", async t => {
             assert.equal(target.data.object[88].uuid, "inserted");
             assert.equal(target.data.object.length, 100);
             assert.equal(target.data.filter.count, 151);
+            assert.equal(target.renderedResponse, target.data);
+            records[98] = { ...records[98], index: 98.25 };
+            await emit("awareness.pagination-branch", { success: true, execute: "db.object.update" });
+            assert.deepEqual(requestOptions.at(-1), { localOnly: true });
+            assert.equal(target.renderedResponse.object[88].index, 98.25);
             records.splice(98, 1);
             await emit("awareness.pagination-branch", { success: true, execute: "db.object.delete" });
             assert.equal(target.data.object[88].uuid, "item-98");
+            assert.equal(target.renderedResponse, target.data);
+            assert.deepEqual(requestOptions.at(-1), { localOnly: true });
             assert.equal(target.data.object.length, 100);
             await target.setFilter({ index: 10, limit: 20, query: { other: true } });
             assert.equal(target.data.object.length, 20);
