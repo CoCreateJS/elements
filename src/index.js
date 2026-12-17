@@ -25,7 +25,6 @@ import {
     getAttributes
 } from "@cocreate/utils";
 import Observer from "@cocreate/observer";
-import { getDataObject } from "./dataObject.js";
 import {
     socketActionSelector,
     socketOnSelector,
@@ -283,7 +282,6 @@ export default {
  * @public
  * @environment client
  */
-    getDataObject,
     reset,
     /**
      *
