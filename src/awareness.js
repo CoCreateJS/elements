@@ -37,7 +37,7 @@ function getBinding(element) {
     const resource = owner === element ? data : formProperties;
     const type = resources.find(type => Object.hasOwn(resource, type));
 
-    if (!type || disabled(data.isCrud) || disabled(resource.isCrud)) return;
+    if (!type || disabled(data.isDb) || disabled(resource.isDb)) return;
     const uuid = resource[type];
     // An explicitly empty resource denotes creation; unresolved values are not
     // permission to create a record.
