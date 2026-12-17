@@ -611,7 +611,7 @@ Observer.init([
         name: "awarenessAttributes",
         types: ["attributes"],
         // No selector: attribute removals must also tear down subscriptions.
-        attributeFilter: [...Object.keys(attributes).filter(name => !["realtime", "collaborative", "read", "update", "save", "upsert"].includes(name)), "render-query", "data-key"],
+        attributeFilter: [...Object.keys(attributes).filter(name => !["realtime", "collaborative", "read", "update", "save"].includes(name)), "render-query", "data-key"],
         callback: ({ target }) => {
             initializeInput(target);
             if (target.matches(selector) || target[stateKey] || target[filterSetupKey]) initialize(target);
