@@ -2,7 +2,6 @@ import { getAttributes } from "@cocreate/utils";
 import { evaluateSync } from "@cocreate/evaluate";
 import filter from "@cocreate/filter";
 import { forms } from "./mapRegistry.js";
-import { getDataElements } from "./getDataHandler.js";
 
 /** Apply a CRUD change to the reactive data owned by each queried template. */
 async function setRenderData(source, data, type) {
@@ -164,7 +163,7 @@ export async function setDataType(element, data, action) {
 
     if (!data) return;
 
-    const dataElements = new Set(getDataElements(data));
+    const dataElements = new Set();
 
     let form;
     if (element.tagName === "FORM") {
@@ -283,7 +282,7 @@ function resolveValue(element, data, type, key, filtered = false) {
 }
 
 export async function setData(element, data) {
-    element ??= getDataElements(data);
+    element ??= [];
     if (!(element instanceof HTMLCollection) && !Array.isArray(element)) element = [element];
     let type = data.type ?? data.execute?.split('.')[1];
     if (type === 'key') type = 'object';
