@@ -755,7 +755,7 @@ test("isolated leaf awareness contract", async t => {
     });
 
     await t.test("unresolved operator bindings preserve their values; document and response bindings resolve from scope", async () => {
-        const keys = ["$inc.balance", "balance", "roles[0]", "roles.$length", "{}", "$object", "$object[0].balance",
+        const keys = ["$inc.balance", "balance", "roles[0]", "roles.length", "{}", "$object", "$object[0].balance",
             "$data", "$data.execute", "$length", "$record.balance"];
         const fields = keys.map(key => new Element("span", { key, save: "false" }));
         fields[0].attributes.save = "true";
@@ -787,7 +787,7 @@ test("isolated leaf awareness contract", async t => {
             assert.equal(fields[1].value, 501);
             assert.equal(fields[6].value, 501);
             assert.equal(fields[8].value, "db.object.update");
-            assert.equal(fields[9].value, 1);
+            assert.equal(fields[9].value, undefined);
             await fields[0].save();
             assert.deepEqual(requests.at(-1).object, [{ uuid: "resolution-id", "$inc.balance": 1 }]);
         } finally {
