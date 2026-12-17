@@ -28,12 +28,10 @@ import Observer from "@cocreate/observer";
 import "./iframeHandler.js";
 import "./data-key.js";
 import { formSelector } from "./formSelectors.js";
-import { valueQuerySelector } from "./valueQuerySelector.js";
 
 
 let hrefHandlerLoading;
 let formHandlerLoading;
-let valueQueryHandlerLoading;
 
 const hrefSelector = "[href], [target]";
 
@@ -46,17 +44,6 @@ function loadHrefHandler() {
             });
     }
     hrefHandlerLoading.catch(error => console.error("CoCreate: unable to load href handler.", error));
-}
-
-function loadValueQueryHandler() {
-    if (!valueQueryHandlerLoading) {
-        valueQueryHandlerLoading = import(/* webpackChunkName: "elements-value-query" */ "./valueQuery.js")
-            .catch(error => {
-                valueQueryHandlerLoading = undefined;
-                throw error;
-            });
-    }
-    valueQueryHandlerLoading.catch(error => console.error("CoCreate: unable to load value query handler.", error));
 }
 
 function loadFormHandler() {
@@ -106,19 +93,6 @@ Observer.init([
         types: ["addedNodes"],
         selector: formSelector,
         callback: initializeFormHandler
-    },
-    {
-        name: "CoCreateElementsValueQueryLoaderAddedNodes",
-        types: ["addedNodes"],
-        selector: valueQuerySelector,
-        callback: loadValueQueryHandler
-    },
-    {
-        name: "CoCreateElementsValueQueryLoaderAttributes",
-        types: ["attributes"],
-        attributeFilter: ["value-query"],
-        selector: valueQuerySelector,
-        callback: loadValueQueryHandler
     }
 ]);
 
@@ -134,7 +108,6 @@ function loadActionHandler(element) {
 document.querySelectorAll("[actions]").forEach(loadActionHandler);
 if (document.querySelector(hrefSelector)) loadHrefHandler();
 if (document.querySelector(formSelector)) initializeFormHandler();
-if (document.querySelector(valueQuerySelector)) loadValueQueryHandler();
 
 /**
  *
@@ -152,30 +125,6 @@ export default {
  * @environment client
  */
     reset,
-    /**
-     *
- * @public
- * @environment client
- */
-    elements,
-    /**
-     *
- * @public
- * @environment client
- */
-    keys,
-    /**
-     *
- * @public
- * @environment client
- */
-    forms,
-    /**
-     *
- * @public
- * @environment client
- */
-    debounce,
     /**
      *
  * @public
@@ -255,13 +204,6 @@ export default {
  */
 
 /**
- *
- * @name value-query
- * @kind attribute
- * @environment client
- */
-
-/**
  * Fetch content into any html element by using html5 attributes to query data stored in CoCreate headless CMS. If data is changed it will instantly reflect in html tags as changes are broadcasted in realtime
  *
  * @module elements
@@ -283,7 +225,6 @@ export default {
  *   "[href], [target]",
  *   "[storage], [database], [array], [render-json]",
  *   "img, [src], [source], [stream]",
- *   "[value-query]",
  *   "form, fieldset"
  * ]
  * ```
