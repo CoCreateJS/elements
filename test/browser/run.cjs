@@ -135,6 +135,21 @@ async function main() {
         await page.waitForFunction(() => document.querySelector("#frame").clickedElement?.id === "replacement");
         assert.deepEqual(await page.evaluate(() => window.__frameClicks), ["replacement"]);
 
+        // Removing a frame must not propagate events from its former document.
+        const detached = await page.evaluate(() => {
+            const frame = document.querySelector("#frame");
+            const oldDocument = frame.contentDocument;
+            const oldTarget = oldDocument.querySelector("#replacement");
+            const before = window.__frameClicks.length;
+            const event = new oldDocument.defaultView.MouseEvent("click", { bubbles: true });
+            frame.remove();
+            oldTarget.dispatchEvent(event);
+            return { before, after: window.__frameClicks.length,
+                connected: frame.isConnected };
+        });
+        assert.equal(detached.connected, false);
+        assert.equal(detached.after, detached.before);
+
         // An opaque sandboxed document is not accessible to the parent relay.
         await setContent(`<iframe id="opaque" sandbox srcdoc="<button>opaque</button>"></iframe>
           <button id="outside">outside</button>`);
