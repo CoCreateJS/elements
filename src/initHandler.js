@@ -2,7 +2,6 @@ import Observer from "@cocreate/observer";
 import filter from "@cocreate/filter";
 
 import { getAttributes } from "@cocreate/utils";
-import { initDataKey, getData } from "./getDataHandler.js";
 import { setData } from "./setDataHandler.js";
 import {
     elements,
@@ -47,12 +46,7 @@ export async function init(element) {
                 const el = element[i];
                 try {
                     const data = await initElement(el);
-                    if (data) {
-                        const dataKey = initDataKey(el, data);
-                        // read() already batches elements by dataKey. Schedule each
-                        // ready element without waiting for unrelated async fields.
-                        await read(el, data, dataKey);
-                    }
+                    // Legacy data-key initialization removed during revision.
                 } catch (error) {
                     // Allow initialization to be retried if filter setup failed.
                     if (elements.get(el) === "") elements.delete(el);
