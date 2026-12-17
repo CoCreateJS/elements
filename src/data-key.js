@@ -1,5 +1,6 @@
 import { getData, setData } from "@cocreate/utils";
 import Observer from "@cocreate/observer";
+import Actions from "@cocreate/actions";
 
 const selector = "[data-key]";
 
@@ -39,10 +40,34 @@ async function writeData(data, prefix) {
     }
 }
 
+// TODO: Define how collected data is passed to a declarative destination or
+// subsequent operation. For now the action only collects data and stops.
+function registerActions(element) {
+    const prefix = resolvePrefix(element);
+    for (const name of Array.isArray(prefix) ? prefix : [prefix]) {
+        if (typeof name !== "string" || !name) continue;
+        Actions.init({
+            name,
+            callback: async action => {
+                let target = action.element.closest(selector);
+                while (target) {
+                    const prefixes = resolvePrefix(target);
+                    if ((Array.isArray(prefixes) ? prefixes : [prefixes]).includes(name)) {
+                        await target.getData(name);
+                        return;
+                    }
+                    target = target.parentElement?.closest(selector);
+                }
+            }
+        });
+    }
+}
+
 export function initialize(element) {
     if (element.hasAttribute("data-key")) {
         if (!element.getData) element.getData = readData;
         if (!element.setData) element.setData = writeData;
+        registerActions(element);
     } else {
         if (element.getData === readData) delete element.getData;
         if (element.setData === writeData) delete element.setData;
