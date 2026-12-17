@@ -6,7 +6,7 @@ import { test } from "node:test";
 // callbacks, CRUD payloads and listener lifecycle through dependency doubles.
 const observers = [];
 const listeners = new Map();
-globalThis.awarenessTest = { observers, listeners };
+globalThis.awarenessTest = { observers, listeners, attributeReads: 0 };
 const moduleSources = {
     "@cocreate/observer": "export default { init: configs => globalThis.awarenessTest.observers.push(...configs) }",
     "@cocreate/events/core": `
@@ -20,7 +20,21 @@ const moduleSources = {
             if (!listeners.get(event)?.size) listeners.delete(event);
         }
     `,
-    "@cocreate/utils": "export const getValueFromObject = (value, key) => key.split('.').reduce((v, k) => v?.[k], value)",
+    "@cocreate/utils": `
+        export const getValueFromObject = (value, key) => key.split('.').reduce((v, k) => v?.[k], value);
+        export function setAttributeNames(attributes) {
+            Object.assign(window.CoCreateConfig.attributes, attributes);
+        }
+        export function getAttributes(element) {
+            globalThis.awarenessTest.attributeReads++;
+            const result = {};
+            for (const name of Object.keys(element.attributes)) {
+                const variable = window.CoCreateConfig.attributes[name];
+                if (variable) result[variable] = element.getAttribute(name);
+            }
+            return result;
+        }
+    `,
     "@cocreate/element-prototype": "export default {}"
 };
 const hooks = registerHooks({
@@ -125,6 +139,39 @@ test("isolated leaf awareness contract", async t => {
             execute: "db.object.update", database: "app", array: "contacts",
             object: [{ uuid: "one", name: "Francisco" }]
         });
+    });
+
+    await t.test("methods reuse initialized attributes and retain explicit transport options", async () => {
+        standalone.attributes.broadcast = "false";
+        standalone.attributes["broadcast-sender"] = "true";
+        standalone.attributes.organizationid = "org";
+        standalone.attributes.upsert = "true";
+        standalone.attributes.title = "not a CRUD attribute";
+        mutate("awarenessAttributes", standalone);
+        await settle();
+        const count = globalThis.awarenessTest.attributeReads;
+        const read = await standalone.read();
+        assert.equal(read.broadcast, false);
+        assert.equal(read.broadcastSender, true);
+        assert.equal(read.organizationId, "org");
+        assert.equal(Object.hasOwn(read, "upsert"), false);
+        assert.equal(Object.hasOwn(read, "broadcastClient"), false);
+        assert.equal(Object.hasOwn(read, "title"), false);
+        standalone.value = "Changed";
+        await standalone.save();
+        assert.deepEqual(requests.at(-1), {
+            execute: "db.object.update", array: "contacts",
+            organizationId: "org", broadcast: false, broadcastSender: true, upsert: true,
+            object: [{ uuid: "two", name: "Changed" }]
+        });
+        assert.equal(globalThis.awarenessTest.attributeReads, count);
+        delete standalone.attributes.broadcast;
+        delete standalone.attributes.upsert;
+        mutate("awarenessAttributes", standalone);
+        await settle();
+        await standalone.save();
+        assert.equal(Object.hasOwn(requests.at(-1), "broadcast"), false);
+        assert.equal(Object.hasOwn(requests.at(-1), "upsert"), false);
     });
 
     await t.test("form save aggregates only form-owned keyed fields", async () => {

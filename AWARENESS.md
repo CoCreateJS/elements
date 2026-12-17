@@ -13,11 +13,13 @@
 - `realtime="true"` simply attaches an input handler calling the element's own save method. Programmatic value updates use the existing skip marker. It is not required for either method or for Awareness.
 - `crud="false"` disables initialization, and `save="false"` skips writing. Other legacy flags are not migrated yet.
 
+Attribute extraction uses CoCreate Utils' existing `getAttributes(element)` and the shared Elements attribute registry in `src/attributes.js`. Only registered attributes actually present on a node are returned; absent attributes are not supplied as defaults. Initialization resolves resource ownership and caches the selected scope, key and transport options in the element's own binding. Reads, saves and Awareness callbacks reuse that binding without extracting attributes again. Observer is responsible for refreshing that context when attributes change.
+
 Observer handles existing elements, added/removed nodes, attribute changes (including removals), and form scope rebinding. Each binding owns its listener and methods; no centralized element/form/key registry is introduced. Initial form reads are coalesced within an Observer batch.
 
 ## DB contract
 
-Reads and updates use `window.CoCreate.db.execute` with `execute: "db.object.read"` or `"db.object.update"`, the resource scope and an array of objects with `uuid`. Field writes use the key as an update path. Responses must have `success: true` and an `object` array containing the matching UUID.
+Reads and updates use `window.CoCreate.db.execute` with `execute: "db.object.read"` or `"db.object.update"`, the resource scope and an array of objects with `uuid`. Field writes use the key as an update path. Explicit broadcast options are normalized to booleans and forwarded only when present; `upsert: true` is included only on an update with explicit `upsert="true"`. Local behavior flags and unrelated registry attributes are not forwarded. Responses must have `success: true` and an `object` array containing the matching UUID.
 
 The proposed exact event name is `awareness.<object UUID>`. The event payload is the successful DB response containing the changed record. The future DB event emitter must provide this contract; the draft does not add a Socket relay or its own dispatch registry. Forms perform a single direct read; individual leaf listeners resolve their own keys from received records.
 

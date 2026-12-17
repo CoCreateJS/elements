@@ -1,35 +1,5 @@
-import { getAttributes, checkValue, setAttributeNames } from "@cocreate/utils";
-
-const attributes = {
-    host: "host",
-    organizationId: "organizationId",
-    apikey: "apiKey",
-    storage: "storage",
-    database: "database",
-    array: "array",
-    object: "object",
-    key: "key",
-    updateName: "updateName",
-    index: "index",
-    crud: "isCrud",
-    crdt: "isCrdt",
-    realtime: "isRealtime",
-    save: "isSave",
-    update: "isUpdate",
-    delete: "isDelete",
-    upsert: "isUpsert",
-    read: "isRead",
-    listen: "isListen",
-    broadcast: "broadcast",
-    "broadcast-sender": "broadcastSender",
-    "broadcast-client": "broadcastClient",
-    namespace: "namespace",
-    room: "room"
-};
-
-window.CoCreateConfig ||= {};
-if (!window.CoCreateConfig.attributes) window.CoCreateConfig.attributes = attributes;
-else setAttributeNames(attributes, false);
+import { getAttributes, checkValue } from "@cocreate/utils";
+import "./attributes.js";
 
 export const environment = localStorage.getItem("environment");
 
