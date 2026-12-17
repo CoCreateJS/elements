@@ -35,6 +35,7 @@ function getBinding(element) {
     const owner = isForm || !form || independent ? element : form;
     const formProperties = form && form !== element ? getAttributes(form) : {};
     const resource = owner === element ? data : formProperties;
+    const isUpsert = enabled(data.isUpsert ?? resource.isUpsert);
     const type = resources.find(type => Object.hasOwn(resource, type));
 
     if (!type || disabled(data.isDb) || disabled(resource.isDb)) return;
@@ -70,12 +71,12 @@ function getBinding(element) {
     delete data.isUpsert;
     data[type] = [uuid ? { uuid } : {}];
 
-    return { owner, isForm, type, key, uuid, data };
+    return { owner, isForm, type, key, uuid, isUpsert, data };
 }
 
 function sameBinding(a, b) {
     return a && b && a.owner === b.owner && a.isForm === b.isForm &&
-        a.type === b.type && a.key === b.key && a.filtered === b.filtered && JSON.stringify(a.data) === JSON.stringify(b.data);
+        a.type === b.type && a.key === b.key && a.isUpsert === b.isUpsert && a.filtered === b.filtered && JSON.stringify(a.data) === JSON.stringify(b.data);
 }
 
 function fields(form) {
@@ -391,7 +392,7 @@ async function saveData(element, state, ownerState) {
     }
     data[type] = [{ ...values, ...data[type][0] }];
     data.execute = `db.${type}.${uuid ? "update" : "create"}`;
-    if (uuid && enabled(getAttributes(element).isUpsert ?? getAttributes(owner).isUpsert)) data.upsert = true;
+    if (uuid && binding.isUpsert) data.upsert = true;
     const response = await window.CoCreate.db.execute(data);
 
     if (!uuid && response?.success === true && owner.isConnected &&
