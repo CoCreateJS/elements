@@ -733,6 +733,22 @@ test("isolated leaf awareness contract", async t => {
         } finally { for (const target of targets) remove(target); execute = previous; }
     });
 
+    await t.test("whole-document create uses an object array without legacy subscription metadata", async () => {
+        const target = new Element("textarea", { array: "files", object: "", key: "{}" });
+        try {
+            initialize(target);
+            target.value = { name: "image.svg", variants: [{ name: "a.svg" }, { name: "b.svg" }] };
+            const before = requests.length;
+            await target.save();
+            const request = requests.slice(before).find(request => request.execute === "db.object.create");
+            assert.ok(request);
+            assert.deepEqual(request.object, [{ name: "image.svg", variants: [{ name: "a.svg" }, { name: "b.svg" }] }]);
+            assert.equal(Object.hasOwn(request, "subscription"), false);
+            assert.equal(Object.hasOwn(request, "subscriptionKeys"), false);
+            await settle();
+        } finally { remove(target); }
+    });
+
     await t.test("whole-document writes merge fields without letting a value override the target UUID", async () => {
         const target = new Element("textarea", { array: "contacts", object: "", key: "{}" });
         try {
