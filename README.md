@@ -81,7 +81,7 @@ Delivery uses the first applicable method: `renderData(response)`, `setData(resp
 </div>
 ```
 
-Filter owns query configuration. Awareness manages the loaded collection window, including append, UUID deduplication and branch refresh. Render owns template rendering; load Render separately when using its features. The template above illustrates the binding structure, not a standalone Render installation.
+Filter owns query configuration. Awareness manages the loaded collection window, including append, UUID deduplication and branch refresh. Render owns template rendering; load Render separately when using its features. Render is not a direct Elements dependency. The template above illustrates the binding structure, not a standalone Render installation.
 
 DB responses supply awareness references. Elements listens to shared Events for matching references and refreshes filtered collections through local-only reads. Removing or rebinding elements removes their obsolete local listeners. Transport-level recipient routing is outside Elements.
 
@@ -124,12 +124,22 @@ Both actions collect the nearest data-key container, require an execute string, 
 | Action | Behavior |
 | --- | --- |
 | save | Save the form or targets selected by save-query |
-| delete | Intended explicit deletion of resource targets selected by delete-query, or the action element itself |
+| delete | Explicit object deletion using delete-query or the action element itself |
 | reset | Clear form fields without changing resource identity |
 | send, emit | Dispatch independent data-key payloads |
 | disableHref, enableHref | Control navigation in selected documents |
 
-**Revision limitation:** The delete action currently calls a missing target method. The browser regression asserts the intended explicit object deletion contract; the implementation must be corrected before release. Do not add an element.delete() method as a workaround.
+Delete targets must explicitly declare an array and a nonempty existing object UUID. All targets are validated before dispatch. Compatible request scopes are grouped and duplicate UUIDs removed.
+
+```html
+<button array="contacts" object="contact-uuid" actions="delete">Delete</button>
+
+<input type="checkbox" data-delete array="contacts" object="uuid-1">
+<input type="checkbox" data-delete array="contacts" object="uuid-2">
+<button actions="delete" delete-query="$document [data-delete]:checked[]">Delete selected</button>
+```
+
+Save and delete actions abort on unsuccessful or missing database responses or thrown exceptions. Subsequent actions do not execute on failure. Multiple requests are not transactional: previously successful operations are not rolled back.
 
 Reset clears form controls and keyed descendants through setValue("", true), excluding buttons, fieldsets and reset="false" fields. It does not clear the object attribute.
 

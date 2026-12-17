@@ -77,9 +77,12 @@
 &lt;div array="contacts" object="" filter-limit="20"
      render-query="[template]"&gt;
     &lt;div template&gt;&lt;span key="name"&gt;&lt;/span&gt;&lt;/div&gt;
-&lt;/div&gt;</pre>
-        <p>Render must be loaded separately for template rendering. Explicit delete actions
-            remain pending the known implementation correction.</p>
+&lt;/div&gt;
+
+&lt;button array="contacts" object="contact-uuid"
+        actions="delete"&gt;Delete contact&lt;/button&gt;</pre>
+        <p>Render must be loaded separately for template rendering. Save and delete
+            abort their action chains on unsuccessful database responses.</p>
     </section>
 
     <script src="../dist/CoCreate-elements.min.js"></script>
