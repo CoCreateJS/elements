@@ -4,8 +4,6 @@ import {
     keys
 } from "./mapRegistry.js";
 
-import { environment, getDataObject } from "./dataObject.js";
-export { getDataObject } from "./dataObject.js";
 
 function registerFormElement(form, element, data) {
     if (!form || !data?.type) return;
@@ -37,7 +35,6 @@ function registerFormElement(form, element, data) {
  * @returns {{ string: string, object: Object }}
  */
 export function initDataKey(element, data) {
-    if (!data.database && environment) data.database = environment;
 
     const dataKey = getDataKey(data);
 
@@ -70,7 +67,6 @@ export function initDataKey(element, data) {
  */
 export function getDataKey(data) {
     const dataKey = {};
-    if (!data.database && environment) data.database = environment;
 
     const attributes = [
         "host",
@@ -324,8 +320,7 @@ export async function getData(form) {
         // A dataKey identifies the document scope and intentionally excludes
         // the field-level `key`. Reusing the registry entry's data here would
         // therefore give every control the key of the first registered field.
-        const data = getDataObject(element);
-        registerFormElement(form, element, data);
+        // Legacy attribute payload registration deferred to awareness.
     }
 
     const formObject = forms.get(form);
@@ -393,6 +388,5 @@ export default {
     getDataKey,
     getDataElements,
     getDataKeys,
-    getData,
-    getDataObject
+    getData
 };
