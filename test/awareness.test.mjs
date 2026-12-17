@@ -12,6 +12,7 @@ globalThis.awarenessTest = { observers, listeners, attributeReads: 0, filterRead
 const getDataUrl = process.env.COCREATE_GET_DATA_URL ??
     new URL("./modules/dom/getData.js", import.meta.resolve("@cocreate/utils/browser")).href;
 const moduleSources = {
+    "@cocreate/actions": "export default { init() {} };",
     "@cocreate/observer": "export default { init: configs => globalThis.awarenessTest.observers.push(...configs) }",
     "@cocreate/events/core": `
         const listeners = globalThis.awarenessTest.listeners;
