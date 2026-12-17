@@ -1,6 +1,18 @@
 import { on, once, off } from "@cocreate/events/core";
 import { queryElements } from "@cocreate/utils";
 import Observer from "@cocreate/observer";
+import Actions from "@cocreate/actions";
+
+Actions.init({
+    name: "on",
+    callback: action => {
+        const event = action.params?.trim();
+        if (!event) throw new Error("On requires an event name.");
+        once(event, () => {
+            action.continue();
+        });
+    }
+});
 
 const selector = "[on], [once]";
 const stateKey = Symbol("eventSubscriptions");
