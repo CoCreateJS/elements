@@ -25,6 +25,7 @@ import {
     getAttributes
 } from "@cocreate/utils";
 import Observer from "@cocreate/observer";
+import "./iframeHandler.js";
 import {
     socketActionSelector,
     socketOnSelector,
@@ -38,16 +39,8 @@ import { elements, forms, keys, debounce } from "./mapRegistry.js"
 let hrefHandlerLoading;
 let socketHandlerLoading;
 let formHandlerLoading;
-let iframeHandlerLoading;
 let valueQueryHandlerLoading;
 const socketSelectors = [socketOnSelector, socketStatusSelector, socketActionSelector].join(", ");
-
-if (document.clickedElement === undefined) {
-    document.clickedElement = null;
-    document.addEventListener("click", event => {
-        document.clickedElement = event.target;
-    });
-}
 
 const hrefSelector = "[href], [target]";
 const dataSelector = "[storage], [database], [array], [render-json]";
@@ -71,17 +64,6 @@ function initializeDataHandler() {
     loadDataHandler().catch(error => console.error("CoCreate: unable to load data handler.", error));
 }
 
-
-function loadIframeHandler() {
-    if (!iframeHandlerLoading) {
-        iframeHandlerLoading = import(/* webpackChunkName: "elements-iframe-handler" */ "./iframeHandler.js")
-            .catch(error => {
-                iframeHandlerLoading = undefined;
-                throw error;
-            });
-    }
-    iframeHandlerLoading.catch(error => console.error("CoCreate: unable to load iframe handler.", error));
-}
 
 function loadValueQueryHandler() {
     if (!valueQueryHandlerLoading) {
@@ -192,12 +174,6 @@ Observer.init([
         callback: mutation => loadSocketHandler(mutation.target)
     },
     {
-        name: "CoCreateElementsIframeLoader",
-        types: ["addedNodes"],
-        selector: "iframe",
-        callback: loadIframeHandler
-    },
-    {
         name: "CoCreateElementsValueQueryLoaderAddedNodes",
         types: ["addedNodes"],
         selector: valueQuerySelector,
@@ -227,7 +203,6 @@ if (document.querySelector(hrefSelector)) loadHrefHandler();
 if (document.querySelector(dataSelector)) initializeDataHandler();
 document.querySelectorAll(socketSelectors).forEach(loadSocketHandler);
 if (document.querySelector(formSelector)) initializeFormHandler();
-if (document.querySelector("iframe")) loadIframeHandler();
 if (document.querySelector(valueQuerySelector)) loadValueQueryHandler();
 
 // Preserve the asynchronous public APIs while loading their implementation on demand.
