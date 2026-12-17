@@ -52,18 +52,11 @@ async function reset(action) {
     const form = action.form;
     if (!form) return;
 
-    const mode = form.getAttribute("reset");
-    if (mode === "false") return;
-    if ((!mode || mode === "object") && form.hasAttribute("object"))
-        form.setAttribute("object", "");
-
-    if (mode === "object") return;
-
     const elements = new Set([...form.elements, ...form.querySelectorAll("[key]")]);
     for (const element of elements) {
         if (["BUTTON", "FIELDSET"].includes(element.tagName)) continue;
         const resetMode = element.getAttribute("reset");
-        if (resetMode === "false" || resetMode === "object") continue;
+        if (resetMode === "false") continue;
         await element.setValue("", true);
     }
 }
