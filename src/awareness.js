@@ -654,8 +654,12 @@ Actions.init([
             try {
                 if (!targets.length) throw new Error("Save target not found.");
                 const result = [];
-                for (const target of targets)
-                    result.push(await target.save());
+                for (const target of targets) {
+                    const response = await target.save();
+                    if (response?.success !== true)
+                        return action.abort(response ?? { code: "save-failed", message: "No database response." });
+                    result.push(response);
+                }
                 action.end({ result });
             } catch (error) {
                 action.abort({ code: "save-failed", message: error.message, cause: error });
@@ -691,8 +695,12 @@ Actions.init([
                     if (!records.some(record => record.uuid === object)) records.push({ uuid: object });
                 }
                 const result = [];
-                for (const payload of groups.values())
-                    result.push(await window.CoCreate.db.execute(payload));
+                for (const payload of groups.values()) {
+                    const response = await window.CoCreate.db.execute(payload);
+                    if (response?.success !== true)
+                        return action.abort(response ?? { code: "delete-failed", message: "No database response." });
+                    result.push(response);
+                }
                 action.end({ result });
             } catch (error) {
                 action.abort({ code: "delete-failed", message: error.message, cause: error });
