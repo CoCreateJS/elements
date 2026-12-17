@@ -26,6 +26,7 @@ import {
 } from "@cocreate/utils";
 import Observer from "@cocreate/observer";
 import "./iframeHandler.js";
+import "./data-key.js";
 import {
     socketActionSelector,
     socketOnSelector,
