@@ -965,6 +965,42 @@ test("isolated leaf awareness contract", async t => {
         } finally { execute = previous; }
     });
 
+    await t.test("filtered branch subscriptions merge on append, replace on read and release on removal", async () => {
+        const target = new Element("div", { array: "contacts", object: "", "filter-limit": "2" });
+        const previous = execute;
+        let ids = ["branch-initial", "branch-initial", "leaf"];
+        let records = [{ uuid: "leaf" }];
+        target.renderData = async response => { target.renderedResponse = response; };
+        execute = async payload => ({ ...payload, success: true, object: records,
+            awareness: ids, filter: { ...payload.filter, index: 1, count: 3 } });
+        try {
+            await initialize(target);
+            await settle();
+            assert.equal(listeners.get("awareness.branch-initial")?.size, 1);
+            assert.equal(listeners.has("awareness.leaf"), false);
+            ids = ["branch-append", "leaf"];
+            await target.setFilter({ limit: 2, loadMore: true });
+            assert.equal(listeners.get("awareness.branch-initial")?.size, 1);
+            assert.equal(listeners.get("awareness.branch-append")?.size, 1);
+            ids = ["branch-replacement", "leaf"];
+            await target.setFilter({ limit: 2 });
+            assert.equal(listeners.has("awareness.branch-initial"), false);
+            assert.equal(listeners.has("awareness.branch-append"), false);
+            assert.equal(listeners.get("awareness.branch-replacement")?.size, 1);
+            ids = [];
+            records = [];
+            await target.setFilter({ limit: 2 });
+            assert.equal(listeners.get("awareness.branch-replacement")?.size, 1);
+            target.isConnected = false;
+            mutate("awarenessRemovedNodes", target);
+            assert.equal(listeners.has("awareness.branch-replacement"), false);
+            assert.equal(target.awareness, undefined);
+            assert.equal(target.data, undefined);
+            assert.equal(target.read, undefined);
+            assert.equal(target.setFilter, undefined);
+        } finally { remove(target); execute = previous; }
+    });
+
     await t.test("attribute removal and DB disable clean up", async () => {
         delete standalone.attributes.key;
         mutate("awarenessAttributes", standalone);
