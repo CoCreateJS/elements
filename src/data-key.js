@@ -1,6 +1,7 @@
 import { getData, dotNotationToObject, getValueFromObject, uuid, queryElements } from "@cocreate/utils";
 import Observer from "@cocreate/observer";
 import Actions from "@cocreate/actions";
+import { emit } from "@cocreate/events/core";
 
 import { SocketClient as Socket } from "@cocreate/socket";
 
@@ -76,31 +77,40 @@ function actionPrefix(parameter) {
     return names.length === 1 ? names[0] : names;
 }
 
-Actions.init({
-    name: "send",
-    callback: async action => {
-        const prefix = actionPrefix(action.params);
-        const source = action.element.closest(selector);
-        if (!source || typeof source.getData !== "function")
-            throw new Error("No data-key source for send.");
-        const data = await source.getData(prefix);
-        if (typeof data.execute !== "string" || !data.execute)
-            throw new Error("Send requires an execute property.");
-        data.uuid ??= uuid();
-        const response = await Socket.send(data);
-        if (!response || response.uuid !== data.uuid)
-            throw new Error("Socket response UUID did not match the request.");
-        if (response.error || response.success === false)
-            throw new Error(response.error?.message || response.error || "Socket request failed.");
-        await source.setData(response, prefix);
-        const destinations = queryElements({ element: action.element, prefix: "send-" });
-        for (const target of destinations) {
-            if (target !== source && typeof target.setData === "function")
-                await target.setData(response, prefix);
-        }
-        action.continue();
+async function dispatchData(action, dispatch) {
+    const prefix = actionPrefix(action.params);
+    const source = action.element.closest(selector);
+    if (!source || typeof source.getData !== "function")
+        throw new Error("No data-key source for " + action.name + ".");
+    const data = await source.getData(prefix);
+    if (typeof data.execute !== "string" || !data.execute)
+        throw new Error(action.name + " requires an execute property.");
+    data.uuid ??= uuid();
+    const response = await dispatch(data);
+    if (!response || response.uuid !== data.uuid)
+        throw new Error("Response UUID did not match the request.");
+    if (response.error || response.success === false)
+        throw new Error(response.error?.message || response.error || "Request failed.");
+    await source.setData(response, prefix);
+    const destinations = queryElements({ element: action.element, prefix: action.name + "-" });
+    for (const target of destinations) {
+        if (target !== source && typeof target.setData === "function")
+            await target.setData(response, prefix);
     }
-});
+    action.continue();
+}
+
+Actions.init([
+    {
+        name: "send",
+        callback: action => dispatchData(action, data => Socket.send(data))
+    },
+    {
+        name: "emit",
+        callback: action => dispatchData(action, data =>
+            emit(data.execute, { ...data, await: true }))
+    }
+]);
 
 export function initialize(element) {
     if (element.hasAttribute("data-key")) {
