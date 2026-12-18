@@ -265,3 +265,18 @@ The controls option accepts comma-separated document IDs without a hash prefix. 
 Events evaluates operations sequentially and delegates ordinary assignment to Utils `setData()` with cycling enabled. Ordinary keys address attributes; dollar-prefixed keys address properties or methods. Editor-aware insertion and event lifecycle remain in Elements. Destination CRUD keys do not intercept direct event operations.
 
 Run the Node, bundled browser and Events browser regression suites after synchronizing the local Utils dependency with its dev branch.
+
+
+### Experimental State candidate
+
+`src/state.js` exports `createState()` for isolated validation. It is not imported by the Elements entry point and does not replace the existing State module.
+
+```html
+<button state-controls="panel" state.hidden="true">Hide</button>
+<div id="panel"></div>
+<button state.href="$back">Back</button>
+```
+
+State collects flat operations using Utils `getData({ elements, prefix: "state", normalize: false })` and applies them using Utils `setData({ elements, data })`. Native click listeners are the default; `state-on` selects other native events. Controls take precedence over queries and legacy state-to. Stable destination IDs are required for persistence. Session storage retains the existing state envelope and Service Worker message protocol.
+
+The candidate exposes explicit init and dispose lifecycle methods. Current limitations include anonymous query persistence, property/method reversal, local storage parity and legacy JSON envelope compatibility. The candidate must be validated before integration.
