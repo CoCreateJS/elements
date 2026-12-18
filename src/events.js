@@ -19,7 +19,6 @@ export function createEngine(root = document, deps = {}) {
  const defaults = {toggle:['click'],click:['click'],hover:['mouseover','mouseout'],mouseover:['mouseover'],mouseout:['mouseout'],input:['input'],change:['change'],selected:['click'],onload:['onload'],observe:['observer'],intersection:['intersection'],resize:['onload','resize'],localstorage:['onload'],focus:['focus'],blur:['blur'],error:['error']};
  const plans = new WeakMap();
  const elements = new Map();
- const staticValues = new WeakMap();
  const custom = new Map();
 
  const query = (source, selector, prefix) => deps.queryElements ? deps.queryElements({element:source,selector,prefix:`${prefix}-`}) : root.querySelectorAll(selector);
@@ -52,8 +51,10 @@ export function createEngine(root = document, deps = {}) {
  const next=(values,old,deactivate)=>deactivate?'':values[(values.indexOf(old)+1)%values.length];
  function compile(el,name){
   const options={}, ops=[];
-  for(const a of el.attributes){if(a.name.startsWith(name+'-'))options[a.name.slice(name.length+1)]=a.value;else if(a.name.startsWith(name+'.'))ops.push([a.name.slice(name.length+1),a.value]);else if(a.name===name&&a.value.trim().startsWith('{'))ops.push(...Object.entries(JSON.parse(a.value)).map(([k,v])=>[k,v,true]));else if(a.name===name&&a.value.trim().startsWith('$'))ops.push([null,a.value,true]);}
-  for(const op of ops)if(!op[2]&&!deps.getAttribute&&typeof op[1]==='string')staticValues.set(op,op[1].split(',').map(x=>x.trim()));
+  for(const a of el.attributes){
+   if(a.name.startsWith(name+'-'))options[a.name.slice(name.length+1)]=a.value;
+   else if(a.name===name||a.name.startsWith(name+'.'))ops.push([a.name,a.value]);
+  }
   return {name,options,ops,events:[...new Set([...(options.on?.split(',').map(x=>x.trim()).filter(Boolean)??(options.once!==undefined?[]:defaults[name]||[])),...(options.once?.split(',').map(x=>x.trim()).filter(Boolean)||[])])],once:new Set(options.once?.split(',').map(x=>x.trim()).filter(Boolean)||[]),controller:new AbortController()};
  }
  function apply(el,key,raw,deactivate,source,prefix,isActive){
@@ -89,15 +90,18 @@ export function createEngine(root = document, deps = {}) {
    }else if(lower==='$insertadjacentelement'){
     const element=plan.options.element?query(source,plan.options.element,prefix)[0]:null;
     if(element)result=target.insertAdjacentElement(item,element);
-   }else result=apply(target,key,staticValues.get(op)??item,source!==eventRoot,eventSource,prefix,isActive);
+   }else result=apply(target,key,item,source!==eventRoot,eventSource,prefix,isActive);
    if(result?.then)await result;
   }
  }
- async function applyOperations(target,source,eventRoot,prefix,plan,eventSource,payload,isActive){
+ async function collectOperations(source,prefix){
   const data = await getData({elements:[source],prefix,normalize:false});
-  if (!isActive()) return;
   const operations = Object.entries(data).map(([key,value]) => [key,value,!source.hasAttribute(prefix+"."+key) || source.getAttribute(prefix+"-key")===key]);
-  for (const op of plan.ops) if (op[0]===null) operations.push(op);
+  const expression=source.getAttribute(prefix);
+  if(expression?.trim().startsWith('$') && !source.closest?.('[template]') && source.getAttribute(prefix+'-get-data')!=='false' && source.getAttribute('get-data')!=='false') operations.push([null,expression,true]);
+  return operations;
+ }
+ function applyOperations(target,source,eventRoot,prefix,plan,eventSource,payload,isActive,operations){
   let pending;
   const schedule=task=>{
    if(pending){pending=pending.then(task);return;}
@@ -137,9 +141,10 @@ export function createEngine(root = document, deps = {}) {
     ? options.controls.split(',').map(id=>document.getElementById(id.trim())).filter(Boolean)
     : options.query||params?query(source,options.query||params,plan.name):[source];
    const context=source===el?eventSource:source;
+   const operations = await collectOperations(source,plan.name);
    for (const target of targets) {
     if (!isSourceActive()) break;
-    const pending = applyOperations(target,source,el,plan.name,current,context,payload,isSourceActive);
+    const pending = applyOperations(target,source,el,plan.name,current,context,payload,isSourceActive,operations);
     if (pending) await pending;
    }
   }
@@ -151,7 +156,8 @@ export function createEngine(root = document, deps = {}) {
    return;
   }
   const plan=plans.get(sourceElement)?.get(prefix)||compile(sourceElement,prefix);
-  return applyOperations(targetElement,sourceElement,rootElement,prefix,plan,sourceElement,undefined,() => !plan.controller.signal.aborted);
+  const operations = await collectOperations(sourceElement,prefix);
+  return applyOperations(targetElement,sourceElement,rootElement,prefix,plan,sourceElement,undefined,() => !plan.controller.signal.aborted,operations);
  }
  function cleanup(p){p.controller.abort();clearInterval(p.timer);p.io?.disconnect();p.mo?.disconnect();if(p.observerName)deps.observer?.uninit(p.observerName);}
  function dispose(el){const map=plans.get(el);if(!map)return;for(const p of map.values())cleanup(p);resize?.unobserve(el);plans.delete(el);elements.delete(el);}
@@ -166,7 +172,7 @@ export function createEngine(root = document, deps = {}) {
     if (delimiter !== '-' && delimiter !== '.') continue;
     const prefix = name.slice(0,i);
     if (!custom.has(prefix)) continue;
-    if (delimiter === '-' || (deps.knownTargets || []).some(target => target.toLowerCase() === name.slice(i+1))) {
+    if (delimiter === '-' || name.length > i+1) {
      active.add(prefix);
     }
    }
