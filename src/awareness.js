@@ -1,11 +1,11 @@
 // Declarative resource binding and awareness lifecycle.
 import Actions from "@cocreate/actions";
+import "./prototype/index.js";
 import Observer from "@cocreate/observer";
 import { on, off } from "@cocreate/utils";
 import { getFilters, hasFilter } from "./filter.js";
 import { evaluateSync } from "@cocreate/evaluate";
 import { getAttributes, getData, getValueFromObject, queryElements } from "@cocreate/utils";
-import "@cocreate/element-prototype";
 import { attributes } from "./attributes.js";
 
 const resources = ["object", "array", "database", "storage"];

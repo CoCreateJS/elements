@@ -21,6 +21,8 @@
  * you must obtain a commercial license from CoCreate LLC.
  * For details, visit <https://CoCreateJS.com/licenses/> or contact us at sales@CoCreateJS.com.
  */
+import "@cocreate/actions";
+import "./prototype/index.js";
 import * as awareness from "./awareness.js";
 import * as getData from "./get-data.js";
 import * as formHandler from "./formHandler.js";

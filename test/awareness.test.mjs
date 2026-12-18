@@ -48,10 +48,11 @@ const moduleSources = {
         }
     `,
     "@cocreate/evaluate": "export const evaluateSync = options => globalThis.awarenessTest.evaluate?.(options) ?? options.executeAST;",
-    "@cocreate/element-prototype": "export default {}"
 };
 const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {
+        if (specifier === "./prototype/index.js")
+            return { url: "data:text/javascript,export default {}", shortCircuit: true };
         if (Object.hasOwn(moduleSources, specifier))
             return { url: "data:text/javascript," + encodeURIComponent(moduleSources[specifier]), shortCircuit: true };
         return nextResolve(specifier, context);

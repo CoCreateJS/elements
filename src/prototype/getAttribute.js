@@ -18,13 +18,16 @@
 
 import { evaluateSync, evaluateAsync } from "@cocreate/evaluate";
 
-// Store a reference to the original native getAttribute function
-const originalGetAttribute = Element.prototype.getAttribute;
+// Reuse an already initialized standalone or local Prototype implementation when present.
+const existingGetAttribute = Element.prototype.getAttribute;
+const existingGetAttributeAsync = Element.prototype.getAttributeAsync;
+const prototypeAlreadyInitialized = typeof existingGetAttributeAsync === "function";
+const originalGetAttribute = existingGetAttribute;
 
 // Map to store attribute binding details for dynamic storage syncs
 const attributes = new Map();
 
-if (typeof window !== "undefined") {
+if (typeof window !== "undefined" && !prototypeAlreadyInitialized) {
     // Add an event listener for storage changes to update local attributes dynamically
     window.addEventListener("storage", updateAttributes);
     
@@ -72,6 +75,7 @@ function parseObjectValue(value) {
  * @returns {string|any} - The processed attribute value
  */
 function getAttribute(element, name) {
+    if (prototypeAlreadyInitialized) return existingGetAttribute.call(element, name);
     if (!(element instanceof Element)) {
         throw new Error("First argument must be an Element");
     }
@@ -102,6 +106,7 @@ function getAttribute(element, name) {
  * @returns {Promise<string|any>} - A promise that resolves to the processed attribute value.
  */
 async function getAttributeAsync(element, name) {
+    if (prototypeAlreadyInitialized) return existingGetAttributeAsync.call(element, name);
     if (!(element instanceof Element)) {
         throw new Error("First argument must be an Element");
     }
@@ -126,14 +131,16 @@ async function getAttributeAsync(element, name) {
 }
 
 // Override the native getAttribute method on the global Element prototype
-Element.prototype.getAttribute = function (name) {
-    return getAttribute(this, name);
-};
+if (!prototypeAlreadyInitialized) {
+    Element.prototype.getAttribute = function (name) {
+        return getAttribute(this, name);
+    };
 
-// Add getAttributeAsync directly to the global Element prototype
-Element.prototype.getAttributeAsync = function (name) {
-    return getAttributeAsync(this, name);
-};
+    // Add getAttributeAsync directly to the global Element prototype
+    Element.prototype.getAttributeAsync = function (name) {
+        return getAttributeAsync(this, name);
+    };
+}
 
 // Export the customized attribute getters
 export { getAttribute, getAttributeAsync };

@@ -22,6 +22,9 @@ module.exports = async (env, argv) => {
 			}),
 			new FileUploader(env, argv)
 		],
+		resolve: {
+			alias: { "@cocreate/element-prototype$": path.resolve(__dirname, "src/prototype/index.js") }
+		},
 		mode: isProduction ? "production" : "development",
 		devtool: isProduction ? "source-map" : "eval-source-map",
 		module: {

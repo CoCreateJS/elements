@@ -34,7 +34,10 @@ const config = {
     optimization: { minimize: false, splitChunks: false, runtimeChunk: false },
     resolve: {
         modules: [path.join(root, "node_modules"), path.resolve(root, "../../app/node_modules"), "node_modules"],
-        alias: { "@cocreate/editor": path.resolve(root, "../editor/src/index.js") }
+        alias: {
+            "@cocreate/editor": path.resolve(root, "../editor/src/index.js"),
+            "@cocreate/element-prototype$": path.resolve(root, "src/prototype/index.js")
+        }
     },
     module: { rules: [{ test: /\.css$/, type: "asset/source" }] }
 };

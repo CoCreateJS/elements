@@ -10,9 +10,9 @@
 import { evaluateAsync } from "@cocreate/evaluate";
 import { getData, queryElements, setData } from "@cocreate/utils";
 import actions from "@cocreate/actions";
+import "./prototype/index.js";
 import observer from "@cocreate/observer";
-import "@cocreate/element-prototype";
-import { getAttribute } from "@cocreate/element-prototype/src/getAttribute.js";
+import { getAttribute } from "./prototype/getAttribute.js";
 import { on, once, off, emit } from "@cocreate/utils";
 
 export function createEngine(root = document, deps = {}) {

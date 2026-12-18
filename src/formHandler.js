@@ -1,7 +1,7 @@
 import Observer from "@cocreate/observer";
 import { queryElements } from "@cocreate/utils";
 import Action from "@cocreate/actions";
-import "@cocreate/element-prototype";
+import "./prototype/index.js";
 
 function init(form) {
     form.addEventListener("keydown", handleEnter);

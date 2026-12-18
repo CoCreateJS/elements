@@ -29,7 +29,7 @@ async function run(options = {}) {
     const dependencies = {
         '@cocreate/observer': { default: { init() {} } },
         '@cocreate/actions': { default: { init() {} } },
-        '@cocreate/element-prototype': {},
+        './prototype/index.js': { default: {} },
         '@cocreate/utils': { queryElements: ({ element }) => {
             assert.equal(element, scope);
             queried++;
@@ -79,7 +79,7 @@ test('reset clears each eligible field once, awaits assignment and preserves res
     const deps = {
         '@cocreate/observer': { default: { init() {} } },
         '@cocreate/actions': { default: { init(config) { action = config; } } },
-        '@cocreate/element-prototype': {},
+        './prototype/index.js': { default: {} },
         '@cocreate/utils': { queryElements: () => [] }
     };
     const module = new vm.SourceTextModule(source, { context });

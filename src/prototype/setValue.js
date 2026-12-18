@@ -6,12 +6,14 @@ import { valueGroup } from "./getValue.js";
  * @param {any} value
  * @param {{ dataKey?: string, dispatch?: boolean }} [options]
  */
-HTMLElement.prototype.setValue = function (value, options) {
-    setValue(this, value, options);
-};
-SVGElement.prototype.setValue = function (value, options) {
-    setValue(this, value, options);
-};
+if (!HTMLElement.prototype.setValue)
+    HTMLElement.prototype.setValue = function (value, options) {
+        setValue(this, value, options);
+    };
+if (!SVGElement.prototype.setValue)
+    SVGElement.prototype.setValue = function (value, options) {
+        setValue(this, value, options);
+    };
 
 const setValue = (el, value, options = {}) => {
     const { dataKey, dispatch = true } = typeof options === "boolean" ? { dispatch: options } : options || {};

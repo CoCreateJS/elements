@@ -19,19 +19,23 @@
 import { evaluateSync, evaluateAsync } from "@cocreate/evaluate";
 import { getValueAttribute, transformValue, parseJson, toBoolean, toArray } from "@cocreate/utils";
 
-HTMLElement.prototype.getValue = function (options) {
-    return getValue(this, options);
-};
-SVGElement.prototype.getValue = function (options) {
-    return getValue(this, options);
-};
+if (!HTMLElement.prototype.getValue)
+    HTMLElement.prototype.getValue = function (options) {
+        return getValue(this, options);
+    };
+if (!SVGElement.prototype.getValue)
+    SVGElement.prototype.getValue = function (options) {
+        return getValue(this, options);
+    };
 
-HTMLElement.prototype.getValueAsync = async function (options) {
-    return await getValueAsync(this, options);
-};
-SVGElement.prototype.getValueAsync = async function (options) {
-    return await getValueAsync(this, options);
-};
+if (!HTMLElement.prototype.getValueAsync)
+    HTMLElement.prototype.getValueAsync = async function (options) {
+        return await getValueAsync(this, options);
+    };
+if (!SVGElement.prototype.getValueAsync)
+    SVGElement.prototype.getValueAsync = async function (options) {
+        return await getValueAsync(this, options);
+    };
 
 /**
  * Retrieves and processes the value from an HTML element synchronously.
