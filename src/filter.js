@@ -1,8 +1,6 @@
 // Declarative filter contributions and target associations.
 import Observer from "@cocreate/observer";
-import { queryElements, dotNotationToObject } from "@cocreate/utils";
-
-const filterKeys = ["query", "key", "search", "sort", "group", "limit"];
+import { queryElements, dotNotationToObject, getData } from "@cocreate/utils";
 
 const attributes = [
     "filter", "filter-query", "filter-key", "filter-value",
@@ -79,87 +77,34 @@ function attach(element) {
     }
 }
 
-function hasValue(value) {
-    return value !== undefined && value !== null && value !== "" &&
-        (!Array.isArray(value) || value.length > 0);
-}
-
-function flatten(value, path, contribution) {
-    if (value && typeof value === "object" && !Array.isArray(value) &&
-        Object.keys(value).length) {
-        for (const key of Object.keys(value))
-            flatten(value[key], path + "." + key, contribution);
-    } else contribution[path] = value;
-}
-
 async function resolveFilter(element) {
+    const data = await getData({
+        elements: [element],
+        prefix: "filter",
+        normalize: true
+    });
     const contribution = Object.create(null);
-    const json = element.getAttribute("filter");
-    if (json) {
-        const filter = JSON.parse(json);
-        for (const key of filterKeys) {
-            if (!Object.hasOwn(filter, key)) continue;
-            if (["sort", "search", "group"].includes(key))
-                contribution[key + "[]"] = filter[key];
-            else if (key === "query" || key === "key")
-                flatten(filter[key], key, contribution);
-            else contribution[key] = filter[key];
+
+    function collect(value, path) {
+        if (value && typeof value === "object" && !Array.isArray(value) &&
+            Object.keys(value).length) {
+            for (const key of Object.keys(value))
+                collect(value[key], path ? path + "." + key : key);
+        } else if (path) {
+            contribution[path] = value;
         }
     }
 
-    let pendingValue;
-    const getValue = () => pendingValue ??= Promise.resolve(element.getValue());
-    const attribute = name => element.getAttribute(name);
-    const queryKey = attribute("filter-query-key");
-    if (queryKey) {
-        const value = attribute("filter-query-value") ?? await getValue();
-        if (hasValue(value)) {
-            contribution["query." + queryKey] = value;
-            const options = attribute("filter-query-options");
-            if (options && queryKey.endsWith(".$regex"))
-                contribution["query." + queryKey.replace(/\$regex$/, "$options")] = options;
+    for (const [key, value] of Object.entries(data)) {
+        if (["sort", "search", "group"].includes(key) && Array.isArray(value)) {
+            contribution[key + "[]"] = value;
+        } else if (key === "limit") {
+            const number = Number(value);
+            if (value !== "" && value !== null && Number.isSafeInteger(number) && number >= 0)
+                contribution.limit = number;
+        } else {
+            collect(value, key);
         }
-    }
-
-    const key = attribute("filter-key");
-    if (key) {
-        const value = attribute("filter-value") ?? await getValue();
-        const number = value === "true" ? 1 : value === "false" ? 0 : Number(value);
-        contribution["key." + key] = Number.isNaN(number) ? 1 : number;
-    }
-
-    const append = (key, value) => {
-        const path = key + "[]";
-        const previous = contribution[path];
-        contribution[path] = previous === undefined ? [value] : [...(Array.isArray(previous) ? previous : [previous]), value];
-    };
-
-    if (element.hasAttribute("filter-search")) {
-        const value = await getValue();
-        if (hasValue(value)) append("search", {
-            value,
-            operator: attribute("filter-operator") || "or",
-            caseSensitive: attribute("filter-case-sensitive") === "true"
-        });
-    }
-
-    const sortKey = attribute("filter-sort-key");
-    const direction = attribute("filter-sort-direction");
-    if (sortKey && direction) append("sort", { key: sortKey, direction });
-
-    const groupKey = attribute("filter-group-key");
-    if (groupKey) {
-        const limit = Number(attribute("filter-group-limit") ?? 1);
-        if (Number.isSafeInteger(limit) && limit >= 0)
-            append("group", { key: groupKey, limit });
-    }
-
-    const limit = attribute("filter-limit");
-    if (limit !== null) {
-        const value = limit === "" ? await getValue() : limit;
-        const number = Number(value);
-        if (hasValue(value) && Number.isSafeInteger(number) && number >= 0)
-            contribution.limit = number;
     }
     return contribution;
 }
