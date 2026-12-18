@@ -1,0 +1,94 @@
+import { getData, setData, queryElements } from "@cocreate/utils";
+
+// Isolated candidate. No listeners or storage access until explicitly initialized.
+const ids = value => [...new Set((value || "").split(",").map(id => id.trim()).filter(Boolean))];
+const safe = key => key && !["__proto__", "constructor", "prototype"].includes(key);
+const read = storage => {
+    try {
+        const data = JSON.parse(storage.getItem("state") || "{}");
+        return data && typeof data === "object" && !Array.isArray(data) ? data : {};
+    } catch { return {}; }
+};
+
+export function createState({ root = document, window: win = root.defaultView,
+    collect = getData, apply = setData, query = queryElements } = {}) {
+    const storage = win.sessionStorage;
+    const history = win.history;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    const readers = () => root.querySelectorAll("[state-id], [id]");
+    const keys = element => ids(element.getAttribute("state-id") || element.id);
+    const snapshot = () => ({
+        sessionState: JSON.stringify(read(storage)),
+        title: root.title, url: win.location.href
+    });
+    async function sync() {
+        const service = win.navigator.serviceWorker;
+        if (!service) return;
+        const worker = service.controller || (await service.ready).active;
+        worker?.postMessage({ action: "setActiveState",
+            state: storage.getItem("state") || "{}",
+            theme: win.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" });
+    }
+    async function restore(elements = readers()) {
+        const state = read(storage);
+        for (const element of elements)
+            for (const key of keys(element))
+                if (safe(key) && Object.hasOwn(state, key))
+                    await apply({ elements: [element], data: state[key] });
+    }
+    async function write(updates, { title = root.title, replace = false } = {}) {
+        const state = read(storage);
+        for (const [key, data] of Object.entries(updates)) {
+            if (!safe(key) || !data || typeof data !== "object" || Array.isArray(data)) continue;
+            state[key] = replace ? { ...data } : { ...state[key], ...data };
+        }
+        storage.setItem("state", JSON.stringify(state));
+        root.title = title;
+        history.pushState(snapshot(), "", win.location.href);
+        void sync();
+        await restore();
+    }
+    async function activate(source) {
+        const data = await collect({ elements: [source], prefix: "state", normalize: false });
+        const navigation = data.href || data.src;
+        if (navigation === "$back" || navigation === "$forward") {
+            history[navigation.slice(1)]();
+            return;
+        }
+        const targets = source.hasAttribute("state-controls")
+            ? ids(source.getAttribute("state-controls")).map(id => root.getElementById(id)).filter(Boolean)
+            : source.hasAttribute("state-query")
+                ? query({ element: source, prefix: "state-" }) : [source];
+        const updates = Object.create(null);
+        for (const target of targets)
+            for (const key of keys(target))
+                if (safe(key)) updates[key] = data;
+        // Targets without a stable identity can be updated but cannot be restored.
+        if (Object.keys(updates).length)
+            await write(updates, { title: source.getAttribute("state-title") || root.title, replace: true });
+        for (const target of targets)
+            if (!keys(target).length) await apply({ elements: [target], data });
+        source.dispatchEvent(new win.CustomEvent("stateEnd"));
+    }
+    async function pop(event) {
+        if (typeof event.state?.sessionState !== "string") return;
+        storage.setItem("state", event.state.sessionState);
+        if (event.state.title !== undefined) root.title = event.state.title;
+        void sync();
+        await restore();
+    }
+    function listen(source) {
+        for (const event of ids(source.getAttribute("state-on") || "click"))
+            source.addEventListener(event, () => activate(source).catch(console.error), options);
+    }
+    async function init() {
+        if (!history.state?.sessionState) history.replaceState({ ...history.state, ...snapshot() }, "", win.location.href);
+        win.addEventListener("popstate", pop, options);
+        win.addEventListener("pageshow", () => { void sync(); }, options);
+        win.navigator.serviceWorker?.addEventListener("controllerchange", () => { void sync(); }, options);
+        await restore();
+        void sync();
+    }
+    return { init, listen, activate, write, restore, sync, dispose: () => controller.abort() };
+}
