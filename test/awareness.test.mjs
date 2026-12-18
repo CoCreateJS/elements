@@ -263,11 +263,18 @@ test("isolated leaf awareness contract", async t => {
     });
 
     await t.test("form save aggregates only form-owned keyed fields", async () => {
-        const independent = new Element("span", { array: "other", object: "three", key: "name" });
+        const independent = new Element("input", { array: "other", object: "three", key: "name" });
         independent.parent = form;
         form.children.push(independent);
         initialize(independent);
         await settle();
+        assert.ok(requests.some(request => request.execute === "db.object.read" && request.array === "other" && request.object[0].uuid === "three"));
+        independent.value = "Independent edit";
+        await independent.save();
+        assert.deepEqual(requests.at(-1).object, [{ uuid: "three", name: "Independent edit" }]);
+        await emit("awareness.three", { success: true, execute: "db.object.update", array: "other",
+            object: [{ uuid: "three", name: "Independent awareness" }] });
+        assert.equal(independent.value, "Independent awareness");
         await form.save();
         assert.deepEqual(requests.at(-1).object, [{ uuid: "one", name: "Francisco", email: "frank@example.test" }]);
         independent.isConnected = false;
@@ -329,6 +336,8 @@ test("isolated leaf awareness contract", async t => {
 
     await t.test("form resource mutation rebinds children and delivers their data", async () => {
         const before = requests.length;
+        assert.equal(name.getAttribute("object"), null);
+        assert.equal(email.getAttribute("object"), null);
         name.value = "old name";
         email.value = "old email";
         form.attributes.object = "four";
@@ -338,6 +347,8 @@ test("isolated leaf awareness contract", async t => {
         assert.ok(requests.slice(before).some(request => request.execute === "db.object.read" && request.object[0].uuid === "four"));
         assert.equal(name.value, "Frank");
         assert.equal(email.value, "frank@example.test");
+        assert.equal(name.getAttribute("object"), null, "inherited bindings must not mutate descendant attributes");
+        assert.equal(email.getAttribute("object"), null, "inherited bindings must not mutate descendant attributes");
         assert.equal(listeners.has("awareness.one"), false);
         assert.equal(listeners.get("awareness.four").size, 1);
         name.value = "New binding";
