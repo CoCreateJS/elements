@@ -201,6 +201,12 @@ async function updateFilter(element) {
 }
 
 export async function initialize(element) {
+    const state = getState(element);
+    if (state.initialized) {
+        attach(element);
+        return;
+    }
+    state.initialized = true;
     // Preserve registration order before asynchronous value resolution.
     initializeInput(element);
     attach(element);
@@ -212,6 +218,7 @@ function detach(element) {
     element.removeEventListener("input", handleInput);
     const state = element.filter;
     if (!state) return;
+    state.initialized = false;
     state.revision = (state.revision || 0) + 1;
     for (const target of state.targets) target.filter?.delete(element);
     state.value = {};
@@ -241,11 +248,12 @@ Observer.init([
                 if (target.filter) detach(target);
                 return;
             }
-            if (!target.filter || !target.filter.targets.size || attributeName === "filter-query")
+            if (!target.filter?.initialized)
                 initialize(target).catch(report);
             else {
                 initializeInput(target);
-                updateFilter(target).catch(report);
+                if (attributeName === "filter-query") attach(target);
+                else updateFilter(target).catch(report);
             }
         }
     },
