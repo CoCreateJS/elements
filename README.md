@@ -250,4 +250,18 @@ This software is dual-licensed under the GNU Affero General Public License versi
 
 If you have not purchased a commercial license and intend to use this software for commercial purposes, you are required to sign up for an API key on our website.
 
+## Declarative event controls
 
+Event namespaces accept JSON objects, dotted operation attributes and explicit key declarations through Utils `getData()`. The collection precedence is JSON, dotted attributes, then explicit keys.
+
+```html
+<button click-controls="panel, status" click.class="active,inactive">Toggle</button>
+<div id="panel"></div>
+<div id="status"></div>
+```
+
+The controls option accepts comma-separated document IDs without a hash prefix. Empty, duplicate and missing IDs are ignored. Controls take precedence over query destinations. Without either option, the source element is the default destination.
+
+Events evaluates operations sequentially and delegates ordinary assignment to Utils `setData()` with cycling enabled. Ordinary keys address attributes; dollar-prefixed keys address properties or methods. Editor-aware insertion and event lifecycle remain in Elements. Destination CRUD keys do not intercept direct event operations.
+
+Run the Node, bundled browser and Events browser regression suites after synchronizing the local Utils dependency with its dev branch.
