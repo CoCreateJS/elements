@@ -7,11 +7,14 @@ import { test } from "node:test";
 const observers = [];
 const actions = [];
 const listeners = new Map();
-globalThis.awarenessTest = { observers, listeners, actions, attributeReads: 0, filterReads: 0 };
+globalThis.awarenessTest = { observers, listeners, actions, attributeReads: 0 };
 // Exercise the real Utils getData implementation while isolating the other
 // browser dependencies. The override supports testing sibling dev checkouts.
 const getDataUrl = process.env.COCREATE_GET_DATA_URL ??
     new URL("./modules/dom/getData.js", import.meta.resolve("@cocreate/utils/browser")).href;
+const utilsRoot = import.meta.resolve("@cocreate/utils/browser").replace(/browser\.js$/, "");
+const queryElementsUrl = new URL("./modules/dom/queryElements.js", utilsRoot).href;
+const dotNotationUrl = new URL("./modules/object/dotNotationToObject.js", utilsRoot).href;
 const moduleSources = {
     "@cocreate/actions": "export default { init: configs => globalThis.awarenessTest.actions.push(...configs) };",
     "@cocreate/observer": "export default { init: configs => globalThis.awarenessTest.observers.push(...configs) }",
@@ -26,30 +29,13 @@ const moduleSources = {
             if (!listeners.get(event)?.size) listeners.delete(event);
         }
     `,
-    "@cocreate/filter": `
-        const filters = new Map();
-        export default {
-            filters,
-            async init(element) {
-                await Promise.resolve();
-                const targets = element.filterTargets ?? (element.hasAttribute("filter-limit") ? [element] : []);
-                for (const target of targets) {
-                    if (!filters.has(target)) filters.set(target, {
-                        limit: Number(target.getAttribute("filter-limit") ?? 20),
-                        index: 0
-                    });
-                    target.getFilter ??= async () => {
-                        globalThis.awarenessTest.filterReads++;
-                        return filters.get(target);
-                    };
-                }
-            }
-        };
-    `,
     "@cocreate/utils": `
         export { getData } from ${JSON.stringify(getDataUrl)};
         export { getValueFromObject } from ${JSON.stringify(new URL("../object/getValueFromObject.js", getDataUrl).href)};
-        export const queryElements = ({ element }) => element.filterTargets ?? [element];
+        export { dotNotationToObject } from ${JSON.stringify(dotNotationUrl)};
+        export { queryElements as queryElementsFromUtils } from ${JSON.stringify(queryElementsUrl)};
+        import { queryElements as queryElementsFromUtils } from ${JSON.stringify(queryElementsUrl)};
+        export const queryElements = options => options.element.filterTargets ?? queryElementsFromUtils(options);
         export function setAttributeNames(attributes) {
             Object.assign(window.CoCreateConfig.attributes, attributes);
         }
@@ -77,19 +63,29 @@ const hooks = registerHooks({
 class Element {
     constructor(tag, attributes = {}, children = []) {
         this.tag = tag;
+        this.tagName = tag.toUpperCase();
+        this.nodeType = 1;
         this.attributes = { ...attributes };
+        Object.defineProperty(this.attributes, "getNamedItem", {
+            enumerable: false,
+            value: name => Object.hasOwn(this.attributes, name) ? { name, value: this.attributes[name] } : null
+        });
         this.children = children;
         this.isConnected = true;
+        globalThis.document?.elements.push(this);
+        this.ownerDocument = globalThis.document;
         this.events = new Map();
         for (const child of children) child.parent = this;
     }
-    hasAttribute(key) { return Object.hasOwn(this.attributes, key); }
-    getAttribute(key) { return this.attributes[key] ?? null; }
+    hasAttribute(key) { return key !== "getNamedItem" && Object.hasOwn(this.attributes, key); }
+    getAttribute(key) { return this.hasAttribute(key) ? String(this.attributes[key]) : null; }
     setAttribute(key, value) { this.attributes[key] = String(value); }
+    removeAttribute(key) { delete this.attributes[key]; }
     matches(selector) {
         return selector.split(",").some(part => {
             const tag = part.trim().match(/^[a-z]+/i)?.[0];
-            return (!tag || tag === this.tag) &&
+            const id = part.trim().match(/#([\w-]+)/)?.[1];
+            return (!tag || tag.toLowerCase() === this.tag.toLowerCase()) && (!id || this.getAttribute("id") === id) &&
                 [...part.matchAll(/\[([^\]]+)\]/g)].every(match => this.hasAttribute(match[1]));
         });
     }
@@ -98,6 +94,12 @@ class Element {
             if (element.matches(selector)) return element;
         return null;
     }
+    querySelectorAll(selector) {
+        return this.children.flatMap(child => [
+            ...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)
+        ]);
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
     querySelectorAll(selector) {
         return this.children.flatMap(child => [
             ...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)
@@ -124,18 +126,25 @@ class Element {
     async getValue() { return this.value; }
 }
 
+const pageMetadata = (payload, object, count = object.length) => {
+    const start = payload.filter?.index ?? 0;
+    return { ...payload.filter, startingIndex: start, index: start + object.length,
+        limit: payload.filter?.limit ?? 0, count };
+};
 const requests = [];
 const requestOptions = [];
 let createdCount = 0;
 let execute = async payload => {
     const [, type, operation] = payload.execute.split(".");
+    const object = payload[type].map(record => ({
+        name: "Frank", email: "frank@example.test", ...record,
+        ...(operation === "create" ? { uuid: "created-" + ++createdCount } : {})
+    }));
     return {
         ...payload,
         success: true,
-        [type]: payload[type].map(record => ({
-            name: "Frank", email: "frank@example.test", ...record,
-            ...(operation === "create" ? { uuid: "created-" + ++createdCount } : {})
-        }))
+        [type]: object,
+        ...(payload.filter ? { filter: pageMetadata(payload, object) } : {})
     };
 };
 globalThis.window = { CoCreateConfig: { attributes: { index: "index", updateName: "updateName", updatename: "updateName" } }, CoCreate: { db: { execute: (payload, options) => {
@@ -144,23 +153,62 @@ globalThis.window = { CoCreateConfig: { attributes: { index: "index", updateName
     return execute(payload);
 } } } };
 
+globalThis.document = {
+    nodeType: 9,
+    elements: [],
+    defaultView: globalThis.window,
+    querySelectorAll(selector) { return this.elements.filter(element => element.isConnected && element.matches(selector)); },
+    querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
+};
 const name = new Element("h1", { key: "name" });
 const email = new Element("input", { key: "email", realtime: "true" });
 const form = new Element("form", { array: "contacts", object: "one", database: "app" }, [name, email]);
 const standalone = new Element("div", { array: "contacts", object: "two", key: "name", contenteditable: "true" });
-const elements = [form, name, email, standalone];
-globalThis.document = { querySelectorAll: selector => elements.filter(element => element.matches(selector)) };
-const { initialize, remove } = await import("../src/awareness.js");
+const elements = document.elements;
+for (const element of document.elements) element.ownerDocument = globalThis.document;
+const awareness = await import("../src/awareness.js");
+const filterModule = await import("../src/filter.js");
 hooks.deregister();
 
-const settle = () => new Promise(resolve => setImmediate(resolve));
-const mutate = (name, element) => observers.find(observer => observer.name === name).callback({ target: element });
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+const settleRead = async () => { for (let i = 0; i < 12; i++) await settle(); };
+const addRenderTemplate = (target, id, render) => {
+    target.setAttribute("render-query", "#" + id);
+    const template = new Element("template", { id });
+    template.render = render;
+    target.children.push(template);
+    template.parent = target;
+    return template;
+};
+const initialize = async element => {
+    if (element.matches(filterModule.selector))
+        await observers.find(observer => observer.name === "filterAddedNodes").callback({ target: element });
+    return awareness.initialize(element);
+};
+const remove = element => { filterModule.remove(element); awareness.remove(element); };
+const mutate = (name, element, attributeName) => observers.find(observer => observer.name === name).callback({ target: element, attributeName });
+const mutateFilter = (element, attributeName) => mutate("filterAttributes", element, attributeName);
+const declareFilter = async (element, filter) => {
+    if (filter.isFilter === false) {
+        element.removeAttribute("filter");
+        element.removeAttribute("filter-limit");
+        mutateFilter(element, "filter");
+        await settleRead();
+        return element.filter?.get();
+    }
+    if (Object.hasOwn(filter, "limit")) element.setAttribute("filter-limit", filter.limit);
+    const declaration = Object.fromEntries(Object.entries(filter).filter(([key]) => !["index", "isFilter", "limit"].includes(key)));
+    element.setAttribute("filter", JSON.stringify(declaration));
+    await mutateFilter(element, "filter");
+    await settleRead();
+    return element.filter.get();
+};
 const emit = async (event, response) => Promise.all([...listeners.get(event) ?? []].map(listener => listener(response)));
 const updateCount = () => requests.filter(request => request.execute.endsWith(".update")).length;
 
 test("isolated leaf awareness contract", async t => {
     await t.test("form owns inherited reads while standalone tags initialize independently", async () => {
-        await settle();
+    await settleRead();
         assert.ok(requests.some(request => request.execute === "db.object.read" && request.object[0].uuid === "one"));
         assert.ok(requests.some(request => request.execute === "db.object.read" && request.object[0].uuid === "two"));
         assert.equal(name.value, "Frank");
@@ -477,242 +525,231 @@ test("isolated leaf awareness contract", async t => {
         }
     });
 
-    await t.test("keyless filter target reads without requiring Render, subscribes to branch and refreshes locally", async () => {
-        const target = new Element("div", { array: "contacts", object: "", "filter-limit": "3" });
+    await t.test("integrated Filter targets paginate and reconcile metadata-only Awareness notifications", async () => {
+        const target = new Element("div", { id: "position-target", array: "contacts", object: "", "filter-limit": "3" });
+        let records = [
+            { uuid: "a", name: "A", rank: 1 },
+            { uuid: "b", name: "B", rank: 2 },
+            { uuid: "c", name: "C", rank: 3 }
+        ];
         const previous = execute;
-        let records = [];
-        execute = async payload => ({
-            ...payload, success: true, object: records, awareness: ["contacts-branch", ...records.map(record => record.uuid)],
-            filter: { ...payload.filter, index: records.length, count: records.length }
-        });
-        try {
-            const count = requests.length;
-            await initialize(target);
-            await settle();
-            assert.equal(requests.length, count + 1);
-            assert.deepEqual(requests.at(-1), {
-                array: "contacts", object: [], execute: "db.object.read", filter: { limit: 3, index: 0 }
-            });
-            assert.equal(target.lastEvent.type, "fetchedData");
-            assert.deepEqual(target.lastEvent.detail.object, []);
-            assert.equal(target.value, undefined);
-            assert.equal(listeners.get("awareness.contacts-branch").size, 1);
-            const filterReads = globalThis.awarenessTest.filterReads;
-            records = [{ uuid: "member", name: "New" }];
-            await emit("awareness.contacts-branch", { success: true, execute: "db.object.create" });
-            assert.deepEqual(requestOptions.at(-1), { localOnly: true });
-            assert.equal(globalThis.awarenessTest.filterReads, filterReads);
-            assert.equal(target.lastEvent.detail.object[0].uuid, "member");
-            assert.equal(listeners.has("awareness.member"), false);
-            await target.setFilter({ limit: 2, query: { name: "New" } });
-            assert.deepEqual(requests.at(-1).filter, { limit: 2, query: { name: "New" } });
-            const before = requests.length;
-            await target.save();
-            assert.equal(requests.length, before, "collection save must not create an object");
-            await target.setFilter({ isFilter: false });
-            assert.equal(listeners.has("awareness.contacts-branch"), false);
-            assert.equal(requests.length, before);
-        } finally { remove(target); execute = previous; }
-    });
-
-    await t.test("an external filter can activate a keyless target without a local filter-limit", async () => {
-        const target = new Element("div", { array: "contacts", object: "" });
-        const control = new Element("input", { "filter-query": "#target", "filter-query-key": "name" });
-        control.filterTargets = [target];
-        const previous = execute;
-        execute = async payload => ({ ...payload, success: true, object: [], awareness: ["external-branch"] });
-        try {
-            initialize(target);
-            assert.equal(target.read, undefined);
-            await mutate("awarenessFilterControls", control);
-            await settle();
-            assert.equal(typeof target.read, "function");
-            assert.equal(requests.at(-1).filter.limit, 20);
-            assert.equal(listeners.get("awareness.external-branch").size, 1);
-        } finally { remove(target); execute = previous; }
-        assert.equal(listeners.has("awareness.external-branch"), false);
-    });
-
-    await t.test("Render is optional; filtered field and render consumers use the same read path", async () => {
-        const field = new Element("span", { array: "contacts", object: "", key: "name", "filter-limit": "2" });
-        const source = new Element("div", { array: "contacts", object: "", "filter-limit": "2", "render-query": "#rows" });
-        source.renderData = async response => { source.renderedResponse = response; };
-        const previous = execute;
-        execute = async payload => ({
-            ...payload, success: true, object: [{ uuid: "a", name: "Frank" }, { uuid: "b", name: "Ana" }],
-            awareness: ["filter-branch", "a", "b"]
-        });
-        try {
-            await initialize(field);
-            await initialize(source);
-            await settle();
-            assert.deepEqual(field.value, ["Frank", "Ana"]);
-            assert.equal(source.renderedResponse.object.length, 2);
-            assert.equal(listeners.get("awareness.filter-branch").size, 2);
-            assert.equal(listeners.has("awareness.a"), false);
-        } finally { remove(field); remove(source); execute = previous; }
-        assert.equal(listeners.has("awareness.filter-branch"), false);
-    });
-
-    await t.test("render consumers receive the complete response independently of sibling labels", async () => {
-        const label = new Element("span", { array: "apps", object: "app-id", key: "name", read: "false" });
-        const table = new Element("div", { array: "apps", object: "app-id", key: "fields", "render-query": "template" });
-        label.value = "server-rendered label";
-        const previous = execute;
-        const record = { uuid: "app-id", name: "Cluster", fields: [{ key: "name", label: "Name" }] };
-        let rendered;
-        table.renderData = async response => { rendered = response; };
-        execute = async payload => ({ ...payload, success: true, object: [record] });
-        try {
-            initialize(label);
-            initialize(table);
-            await settle();
-            assert.equal(label.value, "server-rendered label");
-            assert.equal(rendered.execute, "db.object.read");
-            assert.deepEqual(rendered.object, [record]);
-            assert.equal(table.value, undefined);
-        } finally { remove(label); remove(table); execute = previous; }
-    });
-
-    await t.test("loaded window is element-owned; branch refresh uses its original offset and full length", async () => {
-        const target = new Element("div", { array: "contacts", object: "", "filter-limit": "20", "filter-index": "10" });
-        target.getFilter = async () => ({ index: 10, limit: 20 });
-        target.renderData = async response => { target.renderedResponse = response; };
-        const previous = execute;
-        let records = Array.from({ length: 150 }, (_, index) => ({ uuid: "item-" + index, index }));
         execute = async payload => {
-            const start = payload.filter.startingIndex ?? payload.filter.index ?? 0;
-            const page = records.slice(start, payload.filter.limit ? start + payload.filter.limit : undefined);
-            return { ...payload, success: true, object: page,
-                awareness: ["pagination-branch", ...page.map(record => record.uuid)],
-                filter: { ...payload.filter, startingIndex: start, index: start + page.length, count: records.length } };
+            if (payload.filter?.position) {
+                const start = payload.filter.index ?? 0;
+                const limit = payload.filter.limit ?? 0;
+                const position = Object.fromEntries(Object.keys(payload.filter.position).map(uuid => {
+                    const index = records.findIndex(record => record.uuid === uuid);
+                    return [uuid, index >= start && (!limit || index < start + limit) ? index : null];
+                }));
+                return { success: true, execute: payload.execute, array: payload.array,
+                    filter: { index: start, limit, position } };
+            }
+            if (payload.object?.[0]?.uuid) {
+                return { success: true, execute: payload.execute, array: payload.array,
+                    object: payload.object.map(({ uuid }) => records.find(record => record.uuid === uuid)).filter(Boolean) };
+            }
+            const start = payload.filter?.index ?? 0;
+            const limit = payload.filter?.limit ?? 0;
+            const object = records.slice(start, limit ? start + limit : undefined);
+            return { success: true, execute: payload.execute, array: payload.array, object,
+                awareness: ["contacts-branch", ...object.map(record => record.uuid)],
+                filter: { ...pageMetadata(payload, object, records.length), startingIndex: start } };
         };
         try {
             await initialize(target);
             await settle();
-            assert.equal(target.data.object.length, 20);
-            assert.equal(target.data, target.awareness.response);
-            for (let i = 0; i < 4; i++)
-                await target.setFilter({ index: 999, limit: 20, loadMore: true });
-            assert.equal(target.data.object.length, 100);
-            assert.equal(target.data.filter.startingIndex, 10);
-            assert.equal(target.data.filter.index, 110);
-            assert.equal(target.data.filter.count, 150);
-            assert.equal(target.awareness.data.filter.limit, 20);
-            assert.equal(target.renderedResponse, target.data);
-            records.splice(98, 0, { uuid: "inserted", index: 97.5 });
-            await emit("awareness.pagination-branch", { success: true, execute: "db.object.create" });
-            assert.deepEqual(requestOptions.at(-1), { localOnly: true });
-            assert.equal(requests.at(-1).filter.startingIndex, 10);
-            assert.equal(requests.at(-1).filter.index, 10);
-            assert.equal(requests.at(-1).filter.limit, 100);
-            assert.equal(target.data.object[88].uuid, "inserted");
-            assert.equal(target.data.object.length, 100);
-            assert.equal(target.data.filter.count, 151);
-            assert.equal(target.renderedResponse, target.data);
-            records[98] = { ...records[98], index: 98.25 };
-            await emit("awareness.pagination-branch", { success: true, execute: "db.object.update" });
-            assert.deepEqual(requestOptions.at(-1), { localOnly: true });
-            assert.equal(target.renderedResponse.object[88].index, 98.25);
-            records.splice(98, 1);
-            await emit("awareness.pagination-branch", { success: true, execute: "db.object.delete" });
-            assert.equal(target.data.object[88].uuid, "item-98");
-            assert.equal(target.renderedResponse, target.data);
-            assert.deepEqual(requestOptions.at(-1), { localOnly: true });
-            assert.equal(target.data.object.length, 100);
-            await target.setFilter({ index: 10, limit: 20, query: { other: true } });
-            assert.equal(target.data.object.length, 20);
-            assert.equal(target.data.filter.startingIndex, 10);
-            assert.equal(target.data.filter.limit, 20);
+            assert.deepEqual(target.filter.get(), { limit: 3, index: 3 });
+            assert.deepEqual(requests.at(-1).filter, { limit: 3, index: 0 });
+            assert.equal(target.data.object.length, 3);
+            assert.equal(target.data.filter.count, 3);
+
+            const inserted = { uuid: "new", name: "New", rank: 1.5 };
+            records.splice(1, 0, inserted);
+            const beforeInsert = requests.length;
+            await emit("awareness.contacts-branch", { success: true, execute: "db.object.create", object: [inserted] });
+            assert.equal(requests.length, beforeInsert + 2, "position metadata and required object data use separate reads");
+            const positionRequest = requests.at(-2);
+            assert.deepEqual(positionRequest.object, []);
+            assert.deepEqual(positionRequest.filter.position, { new: null });
+            assert.deepEqual(requests.at(-1).object, [{ uuid: "new" }]);
+            assert.equal(target.data.object.length, 4);
+            assert.deepEqual(target.data.object.map(record => record.uuid), ["a", "new", "b", "c"]);
+            assert.equal(target.filter.index, 4);
+            assert.equal(target.data.filter.count, 3, "Awareness must not fabricate count metadata");
+
+            const stationary = target.data.object[2];
+            const splice = target.data.object.splice.bind(target.data.object);
+            let splices = 0;
+            target.data.object.splice = (...args) => { splices++; return splice(...args); };
+            records[2] = { ...records[2], name: "B updated" };
+            await emit("awareness.contacts-branch", {
+                success: true, execute: "db.object.update", object: [{ uuid: "b", name: "B updated" }]
+            });
+            assert.equal(target.data.object[2], stationary, "stationary updates retain reactive object identity");
+            assert.equal(target.data.object[2].name, "B updated");
+            assert.equal(splices, 0, "stationary updates must not remove or insert array entries");
+            assert.deepEqual(requests.at(-1).object, [], "existing records use only the metadata position query");
+            assert.equal(requests.length, beforeInsert + 3, "an existing-record update performs no targeted object read");
+
+            records = [records[2], records[0], records[1], records[3]];
+            await emit("awareness.contacts-branch", {
+                success: true, execute: "db.object.update", object: [{ uuid: "b" }, { uuid: "a" }]
+            });
+            assert.deepEqual(target.data.object.map(record => record.uuid), ["b", "a", "new", "c"],
+                "batched reconciliation follows DB positions");
+            assert.equal(target.filter.index, 4, "repositioning does not change the loaded cursor");
         } finally { remove(target); execute = previous; }
-        assert.equal(target.data, undefined);
     });
 
-    await t.test("append deduplicates UUIDs without mutating the response and advances duplicate-only pages", async () => {
+    await t.test("dynamic external filters activate initialized keyless targets without duplicate reads", async () => {
+        const target = new Element("div", { id: "external-target", array: "contacts", object: "" });
+        const previous = execute;
+        let control;
+        execute = async payload => {
+            const object = [{ uuid: "ada", name: "Ada" }];
+            return { success: true, execute: payload.execute, array: payload.array, object,
+                awareness: ["external-branch", "ada"], filter: pageMetadata(payload, object, 1) };
+        };
+        try {
+            await initialize(target);
+            assert.equal(typeof target.read, "function", "the CRUD target is initialized before its control is added");
+            const beforeControl = requests.length;
+            control = new Element("input", {
+                "filter-query": "$document #external-target",
+                "filter-query-key": "name",
+                "filter-query-value": "Ada"
+            });
+            await mutate("filterAddedNodes", control);
+            await settleRead();
+            assert.ok(requests.length > beforeControl, "adding a control triggers the target's first filtered read");
+            assert.deepEqual(target.filter.get().query, { name: "Ada" });
+            const afterAssociation = requests.length;
+            await mutate("filterAddedNodes", control);
+            await settleRead();
+            assert.equal(requests.length, afterAssociation, "repeated associations do not trigger redundant reads");
+        } finally { remove(control); remove(target); execute = previous; }
+    });
+
+    await t.test("updated external filter contributions notify an already associated target", async () => {
+        const target = new Element("div", { id: "updated-filter-target", array: "contacts", object: "" });
+        const control = new Element("input", {
+            "filter-query": "$document #updated-filter-target",
+            "filter-query-key": "name",
+            "filter-query-value": "Ada"
+        });
+        const previous = execute;
+        execute = async payload => {
+            const object = [{ uuid: "ada", name: "Ada" }];
+            return { success: true, execute: payload.execute, array: payload.array, object,
+                awareness: ["updated-filter-branch", "ada"], filter: pageMetadata(payload, object, 1) };
+        };
+        try {
+            await initialize(target);
+            await mutate("filterAddedNodes", control);
+            await settleRead();
+            const beforeUpdate = requests.length;
+            control.setAttribute("filter-query-value", "Grace");
+            await mutateFilter(control, "filter-query-value");
+            await settleRead();
+            assert.deepEqual(target.filter.get().query, { name: "Grace" });
+            assert.ok(requests.length > beforeUpdate, "a changed contribution must trigger a fresh target read");
+        } finally { remove(control); remove(target); execute = previous; }
+    });
+
+    await t.test("filtered field and Render consumers share the current response path", async () => {
+        const field = new Element("span", { array: "contacts", object: "", key: "name", "filter-limit": "2" });
+        const source = new Element("div", { array: "contacts", object: "", "filter-limit": "2", "render-query": "#rows" });
+        const template = new Element("template", { id: "rows" });
+        template.render = async response => { template.renderedResponse = response; };
+        source.renderData = async () => {};
+        source.children.push(template);
+        template.parent = source;
+        const previous = execute;
+        execute = async payload => {
+            const object = [{ uuid: "a", name: "Frank" }, { uuid: "b", name: "Ana" }];
+            return { success: true, execute: payload.execute, object, awareness: ["filter-branch", "a", "b"],
+                filter: pageMetadata(payload, object, 2) };
+        };
+        try {
+            await initialize(field);
+            await initialize(source);
+            await settleRead();
+            assert.deepEqual(field.value, ["Frank", "Ana"]);
+            assert.equal(template.renderedResponse.object.length, 2);
+            assert.equal(listeners.get("awareness.filter-branch").size, 2);
+        } finally { remove(field); remove(source); execute = previous; }
+        assert.equal(listeners.has("awareness.filter-branch"), false);
+    });
+
+    await t.test("ordinary reads append realistic pages and deduplicate UUIDs", async () => {
         const target = new Element("div", { array: "contacts", object: "", "filter-limit": "3" });
         const previous = execute;
+        const pages = [["a"], ["a", "b", "b"], ["b"]];
         let response;
         let original;
         target.renderData = async data => { target.renderedResponse = data; };
+        const template = new Element("template", { id: "dedup-rows" });
+        template.render = async data => { target.renderedResponse = data; };
+        target.setAttribute("render-query", "#dedup-rows");
+        target.children.push(template);
+        template.parent = target;
         execute = async payload => {
-            const start = payload.filter.startingIndex ?? payload.filter.index ?? 0;
-            const ids = start === 0 ? ["a"] : start === 1 ? ["a", "b", "b"] : ["b"];
-            response = { ...payload, success: true, object: ids.map(uuid => ({ uuid })),
-                awareness: ["dedup-branch", ...ids],
-                filter: { ...payload.filter, startingIndex: start, index: start + ids.length, count: 5 } };
+            const start = payload.filter.index ?? 0;
+            const object = (pages[start === 0 ? 0 : start === 1 ? 1 : 2] ?? []).map(uuid => ({ uuid }));
+            response = { ...payload, success: true, object, awareness: ["dedup-branch", ...object.map(record => record.uuid)],
+                filter: { ...pageMetadata(payload, object, 5), index: start + object.length } };
             original = JSON.stringify(response);
             return response;
         };
         try {
             await initialize(target);
-            await settle();
-            await target.setFilter({ limit: 3, loadMore: true });
+            await settleRead();
+            await target.read();
             assert.deepEqual(target.data.object.map(record => record.uuid), ["a", "b"]);
-            assert.equal(target.data.filter.index, 4);
+            assert.equal(target.filter.index, 4);
             assert.equal(JSON.stringify(response), original);
-            await target.setFilter({ limit: 3, loadMore: true });
+            await target.read();
             assert.deepEqual(target.data.object.map(record => record.uuid), ["a", "b"]);
-            assert.equal(target.data.filter.index, 5);
-            assert.equal(target.renderedResponse, target.data);
-            assert.equal(JSON.stringify(response), original);
-            assert.equal(Object.hasOwn(target.data.filter, "loadMore"), false);
-            assert.equal(Object.hasOwn(target.data.filter, "overwrite"), false);
+            assert.equal(target.filter.index, 5);
+            assert.deepEqual(target.renderedResponse.object, target.data.object);
         } finally { remove(target); execute = previous; }
     });
 
-    await t.test("empty windows retain configured limit; native data and disabled data are handled safely", async () => {
+    await t.test("empty filtered windows do not make unrestricted position searches", async () => {
         const target = new Element("object", { array: "contacts", object: "", "filter-limit": "3" });
         target.data = "native-url";
         const previous = execute;
-        let records = [];
-        execute = async payload => ({ ...payload, success: true, object: records,
-            awareness: ["empty-window", ...records.map(record => record.uuid)],
-            filter: { ...payload.filter, startingIndex: 0, index: records.length, count: records.length } });
+        execute = async payload => ({ success: true, execute: payload.execute, object: [], awareness: ["empty-window"],
+            filter: pageMetadata(payload, [], 0) });
         try {
             await initialize(target);
             await settle();
             assert.equal(target.data, "native-url");
-            assert.deepEqual(target.awareness.response.object, []);
-            records = [{ uuid: "first" }];
-            await emit("awareness.empty-window", { success: true, execute: "db.object.create" });
-            assert.equal(requests.at(-1).filter.limit, 3);
-            assert.equal(target.awareness.response.object.length, 1);
-            const count = requests.length;
-            await target.setFilter({ index: 0, limit: 3, loadMore: true });
-            assert.equal(requests.length, count, "end of collection must not re-read");
-            await target.setFilter({ isFilter: false });
-            assert.equal(target.awareness.response, undefined);
+            const before = requests.filter(request => request.filter?.position).length;
+            await emit("awareness.empty-window", { success: true, execute: "db.object.create", object: [{ uuid: "first" }] });
+            assert.equal(requests.filter(request => request.filter?.position).length, before);
         } finally { remove(target); execute = previous; }
         assert.equal(target.data, "native-url");
     });
 
-    await t.test("branch refresh waits for an in-flight append; failed refresh keeps the window", async () => {
+    await t.test("Filter attribute removal releases its association and subscription", async () => {
         const target = new Element("div", { array: "contacts", object: "", "filter-limit": "2" });
         const previous = execute;
-        let finishPage;
-        let fail = false;
         execute = async payload => {
-            const start = payload.filter.startingIndex ?? payload.filter.index ?? 0;
-            if (start === 2) await new Promise(resolve => { finishPage = resolve; });
-            const page = Array.from({ length: payload.filter.limit }, (_, i) => ({ uuid: "r" + (i + start) }));
-            return { ...payload, success: !fail, object: page, awareness: ["pending-branch", ...page.map(record => record.uuid)],
-                filter: { ...payload.filter, startingIndex: start, index: start + page.length, count: 9 } };
+            const object = [{ uuid: "branch-leaf", name: "A" }];
+            return { success: true, execute: payload.execute, object, awareness: ["branch-name", "branch-leaf"],
+                filter: pageMetadata(payload, object, 1) };
         };
         try {
             await initialize(target);
             await settle();
-            const append = target.setFilter({ index: 2, limit: 2, loadMore: true });
-            await settle();
-            const refresh = emit("awareness.pending-branch", { success: true, execute: "db.object.update" });
-            finishPage();
-            await append;
-            await refresh;
-            assert.equal(target.data.object.length, 4);
-            assert.equal(requests.at(-1).filter.limit, 4);
-            const data = target.data;
-            fail = true;
-            await emit("awareness.pending-branch", { success: true, execute: "db.object.update" });
-            assert.equal(target.data, data);
+            assert.equal(listeners.get("awareness.branch-name")?.size, 1);
+            target.removeAttribute("filter-limit");
+            target.removeAttribute("filter");
+            await mutateFilter(target, "filter-limit");
+            mutate("awarenessAttributes", target, "filter-limit");
+            assert.equal(target.filter.elements.size, 0);
+            assert.equal(listeners.has("awareness.branch-name"), false);
         } finally { remove(target); execute = previous; }
     });
 
@@ -919,32 +956,36 @@ test("isolated leaf awareness contract", async t => {
         } finally { release(); remove(target); execute = previous; }
     });
 
-    await t.test("overlapping filtered reads deliver only the latest response and subscriptions", async () => {
+    await t.test("overlapping declarative filter reads deliver only the latest response and subscriptions", async () => {
         const target = new Element("div", { array: "contacts", object: "", "filter-limit": "2" });
         const previous = execute;
         let release;
         const pending = new Promise(resolve => { release = resolve; });
-        target.renderData = async response => { target.renderedResponse = response; };
+        addRenderTemplate(target, "overlap-template", async response => { target.renderedResponse = response; });
+        target.renderData = async () => {};
         execute = async payload => {
             const limit = payload.filter.limit;
             if (limit === 3) await pending;
             const uuid = "filtered-" + limit;
             return { ...payload, success: true, object: [{ uuid }],
-                awareness: ["branch-" + uuid, uuid], filter: { ...payload.filter, index: 1, count: 1 } };
+                awareness: ["branch-" + uuid, uuid], filter: pageMetadata(payload, [{ uuid }], 1) };
         };
         try {
             await initialize(target);
             await settle();
             const before = requests.length;
-            const older = target.setFilter({ limit: 3 });
+            await declareFilter(target, { limit: 3 });
+            const older = target.read();
             await settle();
             assert.ok(requests.slice(before).some(request => request.filter?.limit === 3));
-            await target.setFilter({ limit: 4 });
-            assert.equal(target.data.object[0].uuid, "filtered-4");
+            await declareFilter(target, { limit: 4 });
+            const newer = target.read();
             release();
+            await newer;
+            assert.equal(target.data.object[0].uuid, "filtered-4");
             await older;
             assert.equal(target.data.object[0].uuid, "filtered-4");
-            assert.equal(target.renderedResponse, target.data);
+            assert.deepEqual(target.renderedResponse.object, target.data.object);
             assert.equal(listeners.has("awareness.branch-filtered-3"), false);
             assert.equal(listeners.get("awareness.branch-filtered-4")?.size, 1);
         } finally { release(); remove(target); execute = previous; }
@@ -956,7 +997,8 @@ test("isolated leaf awareness contract", async t => {
         let release;
         const pending = new Promise(resolve => { release = resolve; });
         let deliveries = 0;
-        target.renderData = async () => { deliveries++; };
+        addRenderTemplate(target, "disconnect-template", async () => { deliveries++; });
+        target.renderData = async () => {};
         execute = async payload => {
             const late = payload.filter.limit === 3;
             if (late) await pending;
@@ -966,21 +1008,23 @@ test("isolated leaf awareness contract", async t => {
         };
         try {
             await initialize(target);
-            await settle();
+            await settleRead();
             assert.equal(deliveries, 1);
             assert.equal(listeners.get("awareness.branch-detached-initial")?.size, 1);
             const before = requests.length;
-            const reading = target.setFilter({ limit: 3 });
-            await settle();
+            await declareFilter(target, { limit: 3 });
+            const reading = target.read();
+            await settleRead();
             assert.ok(requests.slice(before).some(request => request.filter?.limit === 3));
             target.isConnected = false;
             mutate("awarenessRemovedNodes", target);
+            mutate("filterRemovedNodes", target);
             assert.equal(listeners.has("awareness.branch-detached-initial"), false);
             release();
             await reading;
             assert.equal(deliveries, 1);
             assert.equal(listeners.has("awareness.branch-detached-late"), false);
-            for (const key of ["awareness", "data", "read", "save", "setFilter"])
+            for (const key of ["awareness", "data", "read", "save", "filter"])
                 assert.equal(target[key], undefined);
         } finally { release(); remove(target); execute = previous; }
     });
@@ -1102,39 +1146,42 @@ test("isolated leaf awareness contract", async t => {
         } finally { execute = previous; }
     });
 
-    await t.test("filtered branch subscriptions merge on append, replace on read and release on removal", async () => {
+    await t.test("filtered branch subscriptions merge on page reads and release on removal", async () => {
         const target = new Element("div", { array: "contacts", object: "", "filter-limit": "2" });
         const previous = execute;
         let ids = ["branch-initial", "branch-initial", "leaf"];
         let records = [{ uuid: "leaf" }];
         target.renderData = async response => { target.renderedResponse = response; };
         execute = async payload => ({ ...payload, success: true, object: records,
-            awareness: ids, filter: { ...payload.filter, index: 1, count: 3 } });
+            awareness: ids, filter: pageMetadata(payload, records, 3) });
         try {
             await initialize(target);
             await settle();
             assert.equal(listeners.get("awareness.branch-initial")?.size, 1);
             assert.equal(listeners.has("awareness.leaf"), false);
             ids = ["branch-append", "leaf"];
-            await target.setFilter({ limit: 2, loadMore: true });
+            await target.read();
             assert.equal(listeners.get("awareness.branch-initial")?.size, 1);
             assert.equal(listeners.get("awareness.branch-append")?.size, 1);
             ids = ["branch-replacement", "leaf"];
-            await target.setFilter({ limit: 2 });
+            await declareFilter(target, { limit: 2, query: { phase: "replacement" } });
+            target.filter.index = 0;
+            await target.read();
             assert.equal(listeners.has("awareness.branch-initial"), false);
             assert.equal(listeners.has("awareness.branch-append"), false);
             assert.equal(listeners.get("awareness.branch-replacement")?.size, 1);
             ids = [];
             records = [];
-            await target.setFilter({ limit: 2 });
+            await target.read();
             assert.equal(listeners.get("awareness.branch-replacement")?.size, 1);
             target.isConnected = false;
             mutate("awarenessRemovedNodes", target);
+            mutate("filterRemovedNodes", target);
             assert.equal(listeners.has("awareness.branch-replacement"), false);
             assert.equal(target.awareness, undefined);
             assert.equal(target.data, undefined);
             assert.equal(target.read, undefined);
-            assert.equal(target.setFilter, undefined);
+            assert.equal(target.filter, undefined);
         } finally { remove(target); execute = previous; }
     });
 
@@ -1345,9 +1392,9 @@ test("isolated leaf awareness contract", async t => {
     });
 
     await t.test("attribute removal and DB disable clean up", async () => {
-        delete standalone.attributes.key;
+        delete standalone.attributes.object;
         mutate("awarenessAttributes", standalone);
-        assert.equal(standalone.read, undefined);
+        assert.equal(typeof standalone.read, "function", "an unbound UUID becomes a new CRUD resource");
         assert.equal(listeners.has("awareness.two"), false);
         form.attributes.db = "false";
         mutate("awarenessAttributes", form);

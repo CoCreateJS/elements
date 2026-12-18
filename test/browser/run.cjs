@@ -289,6 +289,167 @@ async function main() {
             request.execute === "db.object.delete").at(-1));
         assert.equal(deleted.object[0].uuid, created.object);
 
+        // Filter position queries use the Elements request and consume metadata-only DB responses.
+        await page.evaluate(() => {
+            const records = new Map(Array.from({ length: 100 }, (_, index) => [`p${index}`, {
+                uuid: `p${index}`, active: true, price: index, name: `Product ${index}`, meta: { keep: true }
+            }]));
+            const probe = { records, requests: [], positionResponses: [] };
+            window.__filterProbe = probe;
+            const db = window.CoCreate.db;
+            const original = db.execute.bind(db);
+            db.execute = async (request, options) => {
+                if (request.array !== "products") return original(request, options);
+                probe.requests.push({ request: structuredClone(request), options: options && structuredClone(options) });
+                const all = [...records.values()].filter(record => request.filter?.query?.active === undefined ||
+                    record.active === request.filter.query.active);
+                for (const { key, direction } of [...(request.filter?.sort ?? [])].reverse())
+                    all.sort((a, b) => direction === "desc" ? b[key] - a[key] : a[key] - b[key]);
+                if (request.filter?.position) {
+                    const start = request.filter.index ?? 0;
+                    const limit = request.filter.limit ?? 50;
+                    const position = Object.fromEntries(Object.keys(request.filter.position).map(uuid => {
+                        const index = all.findIndex(record => record.uuid === uuid);
+                        return [uuid, index >= start && (limit === 0 || index < start + limit) ? index : null];
+                    }));
+                    const response = { success: true, execute: request.execute, array: request.array,
+                        filter: { index: start, limit, position } };
+                    probe.positionResponses.push(structuredClone(response));
+                    return response;
+                }
+                if (request.object?.length && request.object[0]?.uuid) {
+                    const object = request.object.map(({ uuid }) => records.get(uuid)).filter(Boolean).map(record => structuredClone(record));
+                    return { success: true, execute: request.execute, array: request.array, object };
+                }
+                const start = request.filter?.startingIndex ?? request.filter?.index ?? 0;
+                const limit = request.filter?.limit ?? 50;
+                const object = all.slice(start, limit === 0 ? undefined : start + limit).map(record => structuredClone(record));
+                return { success: true, execute: request.execute, array: request.array, object,
+                    awareness: ["products-branch", ...object.map(record => record.uuid)],
+                    filter: { ...request.filter, startingIndex: start, index: start + object.length, limit, count: all.length } };
+            };
+        });
+        await setContent(`<template id="products-template" render-key="$data.object" render-as="product">
+          <article class="position-product" data-id="$product.uuid">$product.name</article>
+        </template>
+        <div id="products" storage="dev" database="app" array="products" object=""
+          filter='{"query":{"active":true},"sort":[{"key":"price","direction":"asc"}],"limit":50}'
+          render-query="$document #products-template"></div>`);
+        await page.waitForFunction(() => document.querySelectorAll(".position-product").length === 50);
+        const initialPositionWindow = await page.evaluate(() => ({
+            filter: document.querySelector("#products").filter.get(),
+            cursor: document.querySelector("#products").filter.index,
+            loaded: document.querySelector("#products").awareness.response.object.length,
+            requests: window.__filterProbe.requests
+        }));
+        assert.equal(initialPositionWindow.filter.index, 50);
+        assert.equal(initialPositionWindow.cursor, 50);
+        assert.equal(initialPositionWindow.loaded, 50);
+        assert.equal(initialPositionWindow.requests.length, 1);
+        assert.equal(initialPositionWindow.requests[0].request.filter.index, 0);
+        assert.equal(initialPositionWindow.requests[0].request.filter.limit, 50);
+
+        await page.evaluate(() => {
+            window.__product49Node = document.querySelector('[data-id="p49"]');
+            window.__filterProbe.records.set("new-product", {
+                uuid: "new-product", active: true, price: 48.5, name: "Inserted product", meta: { keep: true }
+            });
+            window.__elementsHarness.emit("awareness.products-branch", {
+                execute: "db.object.create", success: true, array: "products",
+                object: [{ uuid: "new-product", active: true, price: 48.5, name: "Inserted product", meta: { keep: true } }]
+            });
+        });
+        await page.waitForFunction(() => document.querySelector("#products").filter.index === 51);
+        const positionReconciliation = await page.evaluate(() => {
+            const target = document.querySelector("#products");
+            const ids = [...target.awareness.response.object].map(record => record.uuid);
+            const positionRequest = window.__filterProbe.requests.find(entry => entry.request.filter?.position)?.request;
+            const targetedRead = window.__filterProbe.requests.find(entry => entry.request.object?.[0]?.uuid === "new-product")?.request;
+            return { ids, cursor: target.filter.index, responseIndex: target.awareness.response.filter.index,
+                count: target.awareness.response.filter.count, rendered: document.querySelectorAll(".position-product").length,
+                sameDomNode: window.__product49Node === document.querySelector('[data-id="p49"]'),
+                positionRequest, positionResponse: window.__filterProbe.positionResponses[0], targetedRead };
+        });
+        assert.equal(positionReconciliation.ids.length, 51);
+        assert.equal(positionReconciliation.ids[49], "new-product");
+        assert.equal(positionReconciliation.ids[50], "p49");
+        assert.equal(positionReconciliation.cursor, 51);
+        assert.equal(positionReconciliation.responseIndex, 51);
+        assert.equal(positionReconciliation.count, 100, "Awareness must not fabricate filter.count");
+        assert.equal(positionReconciliation.rendered, 51);
+        assert.equal(positionReconciliation.sameDomNode, true, "Render should retain unaffected DOM identity");
+        assert.deepEqual(positionReconciliation.positionRequest.object, []);
+        assert.equal(positionReconciliation.positionRequest.filter.index, 0);
+        assert.equal(positionReconciliation.positionRequest.filter.limit, 50);
+        assert.deepEqual(positionReconciliation.positionRequest.filter.position, { "new-product": null });
+        assert.deepEqual(positionReconciliation.positionResponse.filter.position, { "new-product": 49 });
+        assert.equal(Object.hasOwn(positionReconciliation.positionResponse, "object"), false);
+        assert.equal(positionReconciliation.targetedRead.object[0].uuid, "new-product");
+        assert.equal(positionReconciliation.targetedRead.filter?.position, undefined);
+
+        await page.evaluate(() => {
+            window.__filterProbe.records.set("outside-window", {
+                uuid: "outside-window", active: true, price: 500, name: "Outside", meta: { keep: true }
+            });
+            window.__elementsHarness.emit("awareness.products-branch", {
+                execute: "db.object.create", success: true, array: "products",
+                object: [{ uuid: "outside-window", active: true, price: 500, name: "Outside", meta: { keep: true } }]
+            });
+        });
+        await page.waitForFunction(() => window.__filterProbe.positionResponses.length === 2);
+        const outsideWindow = await page.evaluate(() => ({
+            cursor: document.querySelector("#products").filter.index,
+            length: document.querySelector("#products").awareness.response.object.length,
+            position: window.__filterProbe.positionResponses.at(-1).filter.position
+        }));
+        assert.equal(outsideWindow.cursor, 51);
+        assert.equal(outsideWindow.length, 51);
+        assert.deepEqual(outsideWindow.position, { "outside-window": null });
+
+        await page.evaluate(() => {
+            const target = document.querySelector("#products");
+            target.setAttribute("filter", JSON.stringify({ query: { active: false }, limit: 50 }));
+        });
+        await page.waitForFunction(() => document.querySelector("#products").awareness.response?.object.length === 0);
+        const positionCountAtEmptyWindow = await page.evaluate(() => window.__filterProbe.positionResponses.length);
+        await page.evaluate(() => window.__elementsHarness.emit("awareness.products-branch", {
+            execute: "db.object.create", success: true, array: "products",
+            object: [{ uuid: "inactive", active: false, price: 1, name: "Inactive" }]
+        }));
+        await page.waitForTimeout(30);
+        assert.equal(await page.evaluate(() => window.__filterProbe.positionResponses.length), positionCountAtEmptyWindow,
+            "An empty loaded window must not issue an unrestricted position query.");
+
+        await page.evaluate(() => {
+            const target = document.createElement("div");
+            target.id = "dynamic-keyless-filter-target";
+            target.setAttribute("storage", "dev");
+            target.setAttribute("database", "app");
+            target.setAttribute("array", "products");
+            target.setAttribute("object", "");
+            document.body.append(target);
+        });
+        await page.waitForTimeout(20);
+        const beforeDynamicFilter = await page.evaluate(() => window.__filterProbe.requests.length);
+        await page.evaluate(() => {
+            const control = document.createElement("input");
+            control.setAttribute("filter-query", "$document #dynamic-keyless-filter-target");
+            control.setAttribute("filter-query-key", "active");
+            control.setAttribute("filter-query-value", "true");
+            document.body.append(control);
+        });
+        await page.waitForTimeout(50);
+        const dynamicFilterActivation = await page.evaluate(before => ({
+            associated: document.querySelector("#dynamic-keyless-filter-target").filter?.elements.size,
+            hasRead: typeof document.querySelector("#dynamic-keyless-filter-target").read === "function",
+            requestDelta: window.__filterProbe.requests.length - before,
+            query: window.__filterProbe.requests.at(-1)?.request.filter?.query
+        }), beforeDynamicFilter);
+        assert.equal(dynamicFilterActivation.associated, 1);
+        assert.equal(dynamicFilterActivation.hasRead, true);
+        assert.ok(dynamicFilterActivation.requestDelta > 0, "a dynamic external filter activates the target read");
+        assert.deepEqual(dynamicFilterActivation.query, { active: "true" });
+
         assert.deepEqual(errors, [], `Browser errors: ${errors.join(" | ")}`);
         console.log("Chromium regression: PASS (form create, individual update/retry, UUID correlation, Events awareness, behavior flags, explicit delete, iframe relay, form reset)");
     } finally {
