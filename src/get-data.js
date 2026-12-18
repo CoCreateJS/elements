@@ -15,20 +15,13 @@ function resolvePrefix(element, prefix) {
     return prefix ?? "";
 }
 
-function keyPrefix(prefix) {
-    if (typeof prefix !== "string") throw new TypeError("Data prefix must be a string.");
-    return prefix ? prefix + "-" : "";
-}
-
-function fields(element, name, operation) {
-    const prefix = keyPrefix(name);
-    const attribute = prefix + "key";
+function fields(element, prefix, operation) {
+    const attribute = prefix ? prefix + "-key" : "key";
+    const query = operation === "get" && prefix ? "*" : "[" + attribute + "]";
     const targets = new Set([element, ...Array.from(element.elements || []),
-        ...element.querySelectorAll("[" + attribute + "]")]);
-    return [...targets].filter(field => field.hasAttribute(attribute) &&
-        !field.closest("[template]") &&
+        ...element.querySelectorAll(query)]);
+    return [...targets].filter(field =>
         field.getAttribute(operation + "-data") !== "false" &&
-        field.getAttribute(prefix + operation + "-data") !== "false" &&
         (field.closest(selector) === element || field.form === element));
 }
 
@@ -41,7 +34,7 @@ async function readData(prefix) {
     const flat = Object.create(null);
     for (const name of Array.isArray(prefixes) ? prefixes : [prefixes]) {
         const value = await getData({ elements: fields(this, name, "get"),
-            prefix: keyPrefix(name), normalize: false });
+            prefix: name, normalize: false });
         for (const [key, field] of Object.entries(value)) {
             const path = pathFor(name, key);
             if (!path || path.split(/[.\\[\\]]/).some(part => ["__proto__", "constructor", "prototype"].includes(part))) continue;
@@ -57,10 +50,11 @@ async function writeData(data, prefix) {
     if (!data || typeof data !== "object") return;
     const prefixes = resolvePrefix(this, prefix);
     for (const name of Array.isArray(prefixes) ? prefixes : [prefixes]) {
-        const attribute = keyPrefix(name) + "key";
+        const attribute = name ? name + "-key" : "key";
         for (const field of fields(this, name, "set")) {
             const key = field.getAttribute(attribute);
-            if (!key || typeof field.setValue !== "function") continue;
+            if (!key || typeof field.setValue !== "function" || field.closest("[template]") ||
+                field.getAttribute(name ? name + "-set-data" : "set-data") === "false") continue;
             const path = pathFor(name, key);
             if (path.split(/[.\\[\\]]/).some(part => ["__proto__", "constructor", "prototype"].includes(part))) continue;
             const value = key === "{}" ? (name ? data[name] : data) : getValueFromObject(data, path);
