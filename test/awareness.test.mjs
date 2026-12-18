@@ -64,6 +64,7 @@ class Element {
         this.tagName = tag.toUpperCase();
         this.nodeType = 1;
         this.attributes = { ...attributes };
+        Object.defineProperty(this.attributes, Symbol.iterator, { enumerable: false, value: function* () { for (const [name, value] of Object.entries(this)) yield { name, value: String(value) }; } });
         Object.defineProperty(this.attributes, "getNamedItem", {
             enumerable: false,
             value: name => Object.hasOwn(this.attributes, name) ? { name, value: this.attributes[name] } : null
@@ -116,7 +117,7 @@ class Element {
         this.value = value;
         await this.input({ skip: options?.dispatch ?? true });
     }
-    async getValue() { return this.value; }
+    async getValue() { return this.getAttribute("filter-value") ?? this.value; }
 }
 
 const pageMetadata = (payload, object, count = object.length) => {
@@ -184,12 +185,12 @@ const mutateFilter = (element, attributeName) => mutate("filterAttributes", elem
 const declareFilter = async (element, filter) => {
     if (filter.isFilter === false) {
         element.removeAttribute("filter");
-        element.removeAttribute("filter-limit");
+        element.removeAttribute("filter.limit");
         mutateFilter(element, "filter");
         await settleRead();
         return element.filter?.get();
     }
-    if (Object.hasOwn(filter, "limit")) element.setAttribute("filter-limit", filter.limit);
+    if (Object.hasOwn(filter, "limit")) element.setAttribute("filter.limit", filter.limit);
     const declaration = Object.fromEntries(Object.entries(filter).filter(([key]) => !["index", "isFilter", "limit"].includes(key)));
     element.setAttribute("filter", JSON.stringify(declaration));
     await mutateFilter(element, "filter");
@@ -530,7 +531,7 @@ test("isolated leaf awareness contract", async t => {
     });
 
     await t.test("integrated Filter targets paginate and reconcile metadata-only Awareness notifications", async () => {
-        const target = new Element("div", { id: "position-target", array: "contacts", object: "", "filter-limit": "3" });
+        const target = new Element("div", { id: "position-target", array: "contacts", object: "", "filter.limit": "3" });
         let records = [
             { uuid: "a", name: "A", rank: 1 },
             { uuid: "b", name: "B", rank: 2 },
@@ -620,8 +621,8 @@ test("isolated leaf awareness contract", async t => {
             const beforeControl = requests.length;
             control = new Element("input", {
                 "filter-query": "$document #external-target",
-                "filter-query-key": "name",
-                "filter-query-value": "Ada"
+                "filter-key": "query.name",
+                "filter-value": "Ada"
             });
             await mutate("filterAddedNodes", control);
             await settleRead();
@@ -638,8 +639,8 @@ test("isolated leaf awareness contract", async t => {
         const target = new Element("div", { id: "updated-filter-target", array: "contacts", object: "" });
         const control = new Element("input", {
             "filter-query": "$document #updated-filter-target",
-            "filter-query-key": "name",
-            "filter-query-value": "Ada"
+            "filter-key": "query.name",
+            "filter-value": "Ada"
         });
         const previous = execute;
         execute = async payload => {
@@ -652,8 +653,8 @@ test("isolated leaf awareness contract", async t => {
             await mutate("filterAddedNodes", control);
             await settleRead();
             const beforeUpdate = requests.length;
-            control.setAttribute("filter-query-value", "Grace");
-            await mutateFilter(control, "filter-query-value");
+            control.setAttribute("filter-value", "Grace");
+            await mutateFilter(control, "filter-value");
             await settleRead();
             assert.deepEqual(target.filter.get().query, { name: "Grace" });
             assert.ok(requests.length > beforeUpdate, "a changed contribution must trigger a fresh target read");
@@ -661,8 +662,8 @@ test("isolated leaf awareness contract", async t => {
     });
 
     await t.test("filtered field and Render consumers share the current response path", async () => {
-        const field = new Element("span", { array: "contacts", object: "", key: "name", "filter-limit": "2" });
-        const source = new Element("div", { array: "contacts", object: "", "filter-limit": "2", "render-query": "#rows" });
+        const field = new Element("span", { array: "contacts", object: "", key: "name", "filter.limit": "2" });
+        const source = new Element("div", { array: "contacts", object: "", "filter.limit": "2", "render-query": "#rows" });
         const template = new Element("template", { id: "rows" });
         template.render = async response => { template.renderedResponse = response; };
         source.renderData = async () => {};
@@ -686,7 +687,7 @@ test("isolated leaf awareness contract", async t => {
     });
 
     await t.test("ordinary reads append realistic pages and deduplicate UUIDs", async () => {
-        const target = new Element("div", { array: "contacts", object: "", "filter-limit": "3" });
+        const target = new Element("div", { array: "contacts", object: "", "filter.limit": "3" });
         const previous = execute;
         const pages = [["a"], ["a", "b", "b"], ["b"]];
         let response;
@@ -720,7 +721,7 @@ test("isolated leaf awareness contract", async t => {
     });
 
     await t.test("empty filtered windows do not make unrestricted position searches", async () => {
-        const target = new Element("object", { array: "contacts", object: "", "filter-limit": "3" });
+        const target = new Element("object", { array: "contacts", object: "", "filter.limit": "3" });
         target.data = "native-url";
         const previous = execute;
         execute = async payload => ({ success: true, execute: payload.execute, object: [], awareness: ["empty-window"],
@@ -737,7 +738,7 @@ test("isolated leaf awareness contract", async t => {
     });
 
     await t.test("Filter attribute removal releases its association and subscription", async () => {
-        const target = new Element("div", { array: "contacts", object: "", "filter-limit": "2" });
+        const target = new Element("div", { array: "contacts", object: "", "filter.limit": "2" });
         const previous = execute;
         execute = async payload => {
             const object = [{ uuid: "branch-leaf", name: "A" }];
@@ -748,10 +749,10 @@ test("isolated leaf awareness contract", async t => {
             await initialize(target);
             await settle();
             assert.equal(listeners.get("awareness.branch-name")?.size, 1);
-            target.removeAttribute("filter-limit");
+            target.removeAttribute("filter.limit");
             target.removeAttribute("filter");
-            await mutateFilter(target, "filter-limit");
-            mutate("awarenessAttributes", target, "filter-limit");
+            await mutateFilter(target, "filter.limit");
+            mutate("awarenessAttributes", target, "filter.limit");
             assert.equal(target.filter.elements.size, 0);
             assert.equal(listeners.has("awareness.branch-name"), false);
         } finally { remove(target); execute = previous; }
@@ -853,7 +854,7 @@ test("isolated leaf awareness contract", async t => {
 
     await t.test("filtered reads preserve unresolved expressions, flatten arrays and resolve response metadata", async () => {
         const keys = ["$inc.balance", "$sum.balance", "$length", "roles", "$data.filter.count", "$object[1].balance"];
-        const targets = keys.map(key => new Element("span", { array: "contacts", object: "", key, "filter-limit": "2" }));
+        const targets = keys.map(key => new Element("span", { array: "contacts", object: "", key, "filter.limit": "2" }));
         targets[0].value = 1;
         const previous = execute;
         const records = [{ uuid: "a", balance: 3, roles: ["admin"] }, { uuid: "b", balance: 4, roles: ["developer"] }];
@@ -961,7 +962,7 @@ test("isolated leaf awareness contract", async t => {
     });
 
     await t.test("overlapping declarative filter reads deliver only the latest response and subscriptions", async () => {
-        const target = new Element("div", { array: "contacts", object: "", "filter-limit": "2" });
+        const target = new Element("div", { array: "contacts", object: "", "filter.limit": "2" });
         const previous = execute;
         let release;
         const pending = new Promise(resolve => { release = resolve; });
@@ -996,7 +997,7 @@ test("isolated leaf awareness contract", async t => {
     });
 
     await t.test("disconnected filtered target ignores a pending read and releases subscriptions", async () => {
-        const target = new Element("div", { array: "contacts", object: "", "filter-limit": "2" });
+        const target = new Element("div", { array: "contacts", object: "", "filter.limit": "2" });
         const previous = execute;
         let release;
         const pending = new Promise(resolve => { release = resolve; });
@@ -1151,7 +1152,7 @@ test("isolated leaf awareness contract", async t => {
     });
 
     await t.test("filtered branch subscriptions merge on page reads and release on removal", async () => {
-        const target = new Element("div", { array: "contacts", object: "", "filter-limit": "2" });
+        const target = new Element("div", { array: "contacts", object: "", "filter.limit": "2" });
         const previous = execute;
         let ids = ["branch-initial", "branch-initial", "leaf"];
         let records = [{ uuid: "leaf" }];

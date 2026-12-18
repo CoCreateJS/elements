@@ -76,12 +76,14 @@ Delivery uses the first applicable method: `renderData(response)`, `setData(resp
 ### Filtering and awareness
 
 ```html
-<div array="contacts" object="" filter-limit="20" render-query="[template]">
+<div array="contacts" object="" filter.limit="20" render-query="[template]">
     <div template>
         <span key="name"></span>
     </div>
 </div>
 ```
+
+Filter uses the same JSON, dotted attribute and explicit-key declaration formats as Utils. For example, `filter.query.active="true"`, `filter.limit="20"`, or `filter-key="query.name"` on an input. Use `filter-query` to associate a control with a target. JSON preserves typed values; dotted values are strings, with numeric limit conversion by Filter. Sort, search and group arrays accumulate across controls.
 
 The integrated Filter composes declarative contributions through `element.filter.get()` and maintains the pagination cursor. Filter changes reset the cursor and call the target’s `read()` method. Ordinary reads append subsequent pages; Elements owns the accumulated response. Render owns template rendering and is loaded separately.
 

@@ -468,8 +468,8 @@ async function main() {
         await page.evaluate(() => {
             const control = document.createElement("input");
             control.setAttribute("filter-query", "$document #dynamic-keyless-filter-target");
-            control.setAttribute("filter-query-key", "active");
-            control.setAttribute("filter-query-value", "true");
+            control.setAttribute("filter-key", "query.active");
+            control.setAttribute("filter-value", "true");
             document.body.append(control);
         });
         await page.waitForTimeout(50);

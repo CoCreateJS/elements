@@ -7,6 +7,7 @@ const observers = [];
 globalThis.filterTest = { observers };
 class Attributes {
     constructor(owner) { this.owner = owner; }
+    *[Symbol.iterator]() { for (const [name, value] of Object.entries(this.owner.values)) yield { name, value: String(value) }; }
     getNamedItem(name) {
         return Object.hasOwn(this.owner.values, name) ? { name, value: this.owner.values[name] } : null;
     }
@@ -57,7 +58,7 @@ class Element {
     dispatchInput(detail = {}, target = this) {
         for (const callback of this.listeners.get("input") ?? []) callback({ detail, target, currentTarget: this });
     }
-    async getValue() { return this.value; }
+    async getValue() { return this.getAttribute("filter-value") ?? this.value; }
 }
 class Document {
     constructor() { this.nodeType = 9; this.elements = []; this.defaultView = globalThis.window; }
@@ -72,7 +73,7 @@ const hooks = registerHooks({
         if (specifier === "@cocreate/observer")
             return { url: "data:text/javascript," + encodeURIComponent("export default { init(configs) { globalThis.filterTest.observers.push(...configs); } }"), shortCircuit: true };
         if (specifier === "@cocreate/utils")
-            return { url: "data:text/javascript," + encodeURIComponent(`export { queryElements, dotNotationToObject } from ${JSON.stringify(utilsBrowser)};`), shortCircuit: true };
+            return { url: "data:text/javascript," + encodeURIComponent(`export { queryElements, dotNotationToObject, getData } from ${JSON.stringify(utilsBrowser)};`), shortCircuit: true };
         return nextResolve(specifier, context);
     }
 });
@@ -85,19 +86,16 @@ test("declarative filter composition, values and cleanup", async () => {
     const control = new Element("input", {
         filter: JSON.stringify({
             query: { active: true, "profile.score.$gte": 2 },
-            sort: [{ key: "name", direction: "desc" }],
-            group: [{ key: "region", limit: 2 }],
+            sort: [{ key: "name", direction: "desc" }, { key: "price", direction: "asc" }],
+            group: [{ key: "region", limit: 2 }, { key: "category", limit: 0 }],
             search: [{ value: "seed", operator: "and", caseSensitive: false }],
+            key: { score: 1 },
             limit: 30
         }),
-        "filter-query-key": "name.$regex", "filter-query-value": "^A", "filter-query-options": "i",
-        "filter-key": "score", "filter-value": "true",
-        "filter-search": "", "filter-operator": "and", "filter-case-sensitive": "true",
-        "filter-sort-key": "price", "filter-sort-direction": "asc",
-        "filter-group-key": "category", "filter-group-limit": "0", "filter-limit": "0",
-        "filter-type": "boolean", "filter-value-type": "number"
+        "filter.query.name.$regex": "^A", "filter.query.name.$options": "i",
+        "filter-key": "search[1]", "filter.limit": "0"
     });
-    control.value = ["pine", "oak"];
+    control.value = { value: ["pine", "oak"], operator: "and", caseSensitive: true };
     await filter.initialize(control);
     const composed = control.filter.get();
     assert.equal(composed.query.active, true);
@@ -125,9 +123,9 @@ test("declarative filter composition, values and cleanup", async () => {
     assert.equal(control.filter.get().query.active, true, "get() must not mutate stored contributions");
     assert.equal(control.filter.get().sort[0].key, "name");
 
-    control.removeAttribute("filter-query-key");
-    control.removeAttribute("filter-query-value");
-    observer("filterAttributes").callback({ target: control, attributeName: "filter-query-key" });
+    control.removeAttribute("filter.query.name.$regex");
+    control.removeAttribute("filter.query.name.$options");
+    observer("filterAttributes").callback({ target: control, attributeName: "filter.query.name.$regex" });
     await settle();
     const withoutQuery = control.filter.get();
     assert.equal(Object.hasOwn(withoutQuery.query, "name"), false);
@@ -144,15 +142,15 @@ test("multiple controls associate by existing queryElements and coalesce stale a
     const targetB = new Element("div", { id: "target-b" });
     const reads = new Map([[targetA, 0], [targetB, 0]]);
     for (const target of [targetA, targetB]) target.read = () => { reads.set(target, reads.get(target) + 1); };
-    const first = new Element("input", { "filter-query": "$document #target-a, $document #target-b", "filter-query-key": "active", "filter-query-value": "true" });
+    const first = new Element("input", { "filter-query": "$document #target-a, $document #target-b", "filter-key": "query.active", "filter-value": "true" });
     await filter.initialize(first);
     assert.deepEqual([...targetA.filter.elements], [first]);
     assert.deepEqual([...targetB.filter.elements], [first]);
 
-    const second = new Element("input", { "filter-query": "$document #target-a", "filter-key": "score", "filter-value": "8" });
+    const second = new Element("input", { "filter-query": "$document #target-a", "filter-key": "key.score", "filter-value": "8" });
     await filter.initialize(second);
     assert.deepEqual(targetA.filter.get().query, { active: "true" });
-    assert.equal(targetA.filter.get().key.score, 8);
+    assert.equal(targetA.filter.get().key.score, "8");
     assert.equal(targetB.filter.elements.size, 1);
     assert.equal(first.listenerCount("input"), 0, "explicit values do not need input listeners");
     assert.equal(second.listenerCount("input"), 0);
@@ -176,10 +174,10 @@ test("multiple controls associate by existing queryElements and coalesce stale a
         if (currentValue === "old") { startedOld(); await oldGate; }
         return currentValue;
     };
-    first.removeAttribute("filter-query-value");
-    first.setAttribute("filter-query-key", "name");
+    first.removeAttribute("filter-value");
+    first.setAttribute("filter-key", "query.name");
     first.value = "old";
-    observer("filterAttributes").callback({ target: first, attributeName: "filter-query-key" });
+    observer("filterAttributes").callback({ target: first, attributeName: "filter-key" });
     await oldStarted;
     currentValue = "new";
     first.value = "new";
@@ -202,7 +200,7 @@ test("multiple controls associate by existing queryElements and coalesce stale a
     assert.equal(targetA.filter.elements.has(first), false);
     assert.equal(targetB.filter.elements.has(first), false);
     first.isConnected = true;
-    first.setAttribute("filter-query-key", "active");
+    first.setAttribute("filter-key", "query.active");
     await filter.initialize(first);
     assert.equal(first.filter.targets.size, 2, "a reinserted control rediscovers its existing targets");
     assert.equal(targetA.filter.elements.has(first), true);
@@ -220,7 +218,7 @@ test("Observer hooks cover inserted nodes, attribute updates and removals", asyn
     assert.equal(typeof observer("filterRemovedNodes").callback, "function");
     const target = new Element("div", { id: "observed-target" });
     target.read = () => {};
-    const control = new Element("input", { "filter-query": "$document #observed-target", "filter-query-key": "name", "filter-query-value": "Ada" });
+    const control = new Element("input", { "filter-query": "$document #observed-target", "filter-key": "query.name", "filter-value": "Ada" });
     observer("filterAddedNodes").callback({ target: control });
     await settle();
     assert.equal(target.filter.elements.has(control), true);
@@ -235,10 +233,9 @@ test("Observer hooks cover inserted nodes, attribute updates and removals", asyn
 
 test("custom non-input controls can asynchronously contribute search values", async () => {
     const control = new Element("co-create-picker", {
-        "filter-search": "",
-        "filter-operator": "or"
+        "filter-key": "search[]"
     });
-    control.getValue = async () => ["A", "B"];
+    control.getValue = async () => ({ value: ["A", "B"], operator: "or", caseSensitive: false });
     await filter.initialize(control);
     assert.deepEqual(control.filter.get().search, [
         { value: ["A", "B"], operator: "or", caseSensitive: false }

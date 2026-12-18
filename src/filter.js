@@ -117,7 +117,7 @@ function handleInput(event) {
 }
 
 function initializeInput(element) {
-    const requiresValue = element.hasAttribute("filter-key");
+    const requiresValue = element.hasAttribute("filter-key") && !element.hasAttribute("filter-value");
 
     if (requiresValue)
         element.addEventListener("input", handleInput);
@@ -172,7 +172,7 @@ Observer.init([
         name: "filterAddedNodes",
         types: ["addedNodes"],
         callback: ({ target }) => {
-            if (hasFilter(target)) initialize(target).catch(report);
+            if (target.hasAttribute && hasFilter(target)) initialize(target).catch(report);
         }
     },
     {
