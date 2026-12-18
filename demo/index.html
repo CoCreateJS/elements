@@ -20,7 +20,7 @@
 
     <section>
         <h2>Independent data collection</h2>
-        <form id="profile" data-key="">
+        <form id="profile" data-prefix="">
             <label>Name <input key="name" value="Ada"></label>
             <label>City <input key="profile.city" value="London"></label>
             <label>Local only <input key="local" get-data="false" value="Not collected"></label>
@@ -33,7 +33,7 @@
 
     <section>
         <h2>Named namespaces and envelope properties</h2>
-        <form id="namespaces" data-key='["stripe","ai"]'>
+        <form id="namespaces" data-prefix='["stripe","ai"]'>
             <input type="hidden" stripe-key="$data.execute" value="stripe.charge">
             <label>Amount <input stripe-key="amount" value="42"></label>
             <label>Prompt <input ai-key="prompt" value="Hello"></label>
@@ -74,7 +74,7 @@
 &lt;input array="contacts" object="contact-uuid"
        key="profile.city" realtime="true"&gt;
 
-&lt;div array="contacts" object="" filter-limit="20"
+&lt;div array="contacts" object="" filter.limit="20"
      render-query="[template]"&gt;
     &lt;div template&gt;&lt;span key="name"&gt;&lt;/span&gt;&lt;/div&gt;
 &lt;/div&gt;
