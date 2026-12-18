@@ -68,6 +68,25 @@ async function main() {
         }, created.object);
         assert.equal(await page.locator("#name").inputValue(), "Grace Hopper");
 
+        // The form owns awareness; inherited fields retain their individual save methods.
+        assert.deepEqual(await page.evaluate(() => ({
+            form: !!document.querySelector("#create").awareness,
+            name: !!document.querySelector("#name").awareness,
+            tags: !!document.querySelector("#tags").awareness
+        })), { form: true, name: false, tags: false });
+
+        // A late inherited field receives a delegated read without resetting siblings.
+        await page.evaluate(() => {
+            document.querySelector("#name").value = "Unsaved sibling";
+            const field = document.createElement("input");
+            field.id = "late-name";
+            field.setAttribute("key", "name");
+            document.querySelector("#create").append(field);
+        });
+        await page.waitForFunction(() => document.querySelector("#late-name").value === "Ada Lovelace");
+        assert.equal(await page.locator("#name").inputValue(), "Unsaved sibling");
+        assert.equal(await page.evaluate(() => !!document.querySelector("#late-name").awareness), false);
+
         // Actual Render owns the source method; Elements delivers the DB response.
         await setContent(`<template id="contact-template" render-key="$data.object" render-as="contact">
           <article class="rendered-contact">$contact.name</article>
