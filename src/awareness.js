@@ -265,6 +265,7 @@ async function reconcileFiltered(element, state, notification) {
     const query = filter.get();
     const position = Object.fromEntries(changes.map(record => [record.uuid, null]));
     const start = previous.filter.startingIndex;
+    if (filter.index === start) return;
     const deleted = notification.execute === `db.${type}.delete`;
     const execute = `db.${type}.read`;
     let positions = position;
@@ -272,7 +273,7 @@ async function reconcileFiltered(element, state, notification) {
     if (!deleted) {
         const response = await window.CoCreate.db.execute({
             ...binding.data,
-            filter: { ...query, index: start, limit: filter.index - start + 1, position },
+            filter: { ...query, index: start, limit: filter.index - start, position },
             execute
         }, { localOnly: true });
         if (response?.success !== true || !response.filter?.position) return;
