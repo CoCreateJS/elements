@@ -305,7 +305,7 @@ async function readFiltered(element, state, options, mode, requested) {
     return response;
 }
 
-export async function read(element, state = element[stateKey], options, mode = "replace", requested) {
+export async function read(element, state = element[stateKey], options, mode = "replace", requested, field) {
     if (!state || !element.isConnected || element[stateKey] !== state) return;
     if (disabled(element.getAttribute(mode === "refresh" ? "update" : "read"))) return;
     const { binding } = state;
@@ -315,17 +315,27 @@ export async function read(element, state = element[stateKey], options, mode = "
         try { return await task; }
         finally { if (state.pendingRead === task) delete state.pendingRead; }
     }
+    if (binding.owner !== element)
+        return read(binding.owner, binding.owner[stateKey], options, mode, requested, element);
     if (!binding.uuid) return;
 
     const revision = state.revision;
+    const targets = binding.isForm ? (field ? [field] : fields(element)) : [];
+    const snapshots = targets.map(target => ({ target, state: target[stateKey] }));
 
     const response = await window.CoCreate.db.execute({
         ...binding.data,
         execute: `db.${binding.type}.read`
     });
 
-    if (element[stateKey] === state && state.revision === revision)
-        await setValue(element, response, state);
+    if (element[stateKey] === state && state.revision === revision) {
+        if (!field) await setValue(element, response, state);
+        for (const snapshot of snapshots) {
+            if (element[stateKey] !== state || state.revision !== revision) break;
+            if (snapshot.state?.binding.owner === element)
+                await setValue(snapshot.target, response, snapshot.state);
+        }
+    }
     return response;
 }
 
@@ -543,21 +553,34 @@ function initializeBinding(element, binding) {
         };
     }
 
-    if (!binding.isForm && binding.uuid) {
+    if (binding.owner === element && binding.uuid) {
         state.event = "awareness." + binding.uuid;
-        state.listener = response => {
+        state.listener = async response => {
             if (element[stateKey] !== state || disabled(element.getAttribute("update"))) return;
             state.revision++;
             if (binding.filtered) return state.branchListener(response);
-            return setValue(element, response, state, "update");
+            await setValue(element, response, state, "update");
+            if (binding.isForm && element[stateKey] === state)
+                for (const field of fields(element))
+                    await setValue(field, response, field[stateKey], "update");
         };
         element.awareness = state;
         on(state.event, state.listener);
     }
     if (!binding.isForm) element.addEventListener("input", realtime);
 
-    if (binding.owner !== element && !binding.owner[stateKey])
-        initialize(binding.owner);
+    if (binding.isForm) {
+        state.initializing = true;
+        for (const field of element.querySelectorAll("[key], [render-query], [data-key]"))
+            initialize(field);
+        delete state.initializing;
+    } else if (binding.owner !== element) {
+        if (!binding.owner[stateKey]) {
+            initialize(binding.owner);
+            return;
+        }
+        if (binding.owner[stateKey].initializing) return;
+    }
     element.read().catch(report);
 }
 
