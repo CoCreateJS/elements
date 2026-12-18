@@ -155,8 +155,10 @@ async function resolveFilter(element) {
     }
 
     for (const key of ["limit", "index"]) {
-        const value = attribute("filter-" + key);
-        if (value !== null && value !== "") {
+        const attributeValue = attribute("filter-" + key);
+        if (attributeValue !== null) {
+            const value = key === "limit" && attributeValue === "" ? await getValue() : attributeValue;
+            if (!hasValue(value)) continue;
             const number = Number(value);
             if (Number.isSafeInteger(number) && number >= 0)
                 contribution[key] = number;
@@ -179,6 +181,7 @@ function handleInput(event) {
 function initializeInput(element) {
     const requiresValue =
         element.hasAttribute("filter-search") ||
+        element.getAttribute("filter-limit") === "" ||
         (element.hasAttribute("filter-query-key") &&
             !element.hasAttribute("filter-query-value")) ||
         (element.hasAttribute("filter-key") &&
