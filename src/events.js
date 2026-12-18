@@ -8,7 +8,7 @@
  ********************************************************************************/
 
 import { evaluateAsync } from "@cocreate/evaluate";
-import { getData, queryElements, resolveProperty } from "@cocreate/utils";
+import { getData, queryElements, setData } from "@cocreate/utils";
 import actions from "@cocreate/actions";
 import observer from "@cocreate/observer";
 import "@cocreate/element-prototype";
@@ -24,12 +24,6 @@ export function createEngine(root = document, deps = {}) {
  const query = (source, selector, prefix) => deps.queryElements ? deps.queryElements({element:source,selector,prefix:`${prefix}-`}) : root.querySelectorAll(selector);
  const evaluate = (value, node, payload) => deps.evaluateAsync ? deps.evaluateAsync({executeAST:value,node,payload,sandbox:{$this:node}}) : value;
  const resize = typeof ResizeObserver==='function'?new ResizeObserver(entries => {for(const e of entries) for(const p of plans.get(e.target)?.values() || []) if(p.events.includes('resize')&&!p.controller.signal.aborted&&!p.consumed?.has('resize')) {if(p.once.has('resize'))(p.consumed??=new Set()).add('resize');e.target.width=e.contentRect.width+'px';e.target.setAttribute(p.name+'-if-value',e.target.width);run(e.target,p);if(p.once.has('resize')&&![...plans.get(e.target).values()].some(other=>other.events.includes('resize')&&!other.controller.signal.aborted&&!other.consumed?.has('resize')))resize.unobserve(e.target);}}):null;
- function property(target,key){
-  if(deps.resolveProperty){const resolved=deps.resolveProperty(target,key);if(resolved!==undefined)return resolved;}
-  if(key in target)return key;
-  for(let proto=target;proto;proto=Object.getPrototypeOf(proto)){const found=Object.getOwnPropertyNames(proto).find(k=>k.toLowerCase()===key.toLowerCase());if(found!==undefined)return found;}
-  return key;
- }
  async function insert(target,method,position,content){
   if(deps.insert)return deps.insert(target,method,position,content);
   const current=target.editor;
@@ -47,8 +41,6 @@ export function createEngine(root = document, deps = {}) {
   if(!Number.isInteger(start))throw new RangeError('Editor insertion requires a current source range');
   return editorElement.editor.updateText({start,length:0,value:String(content)});
  }
- const booleanAttributes=new Set(['allowfullscreen','async','autofocus','autoplay','checked','controls','default','defer','disabled','formnovalidate','hidden','inert','ismap','itemscope','loop','multiple','muted','nomodule','novalidate','open','playsinline','readonly','required','reversed','selected']);
- const next=(values,old,deactivate)=>deactivate?'':values[(values.indexOf(old)+1)%values.length];
  function compile(el,name){
   const options={}, ops=[];
   for(const a of el.attributes){
@@ -56,20 +48,6 @@ export function createEngine(root = document, deps = {}) {
    else if(a.name===name||a.name.startsWith(name+'.'))ops.push([a.name,a.value]);
   }
   return {name,options,ops,events:[...new Set([...(options.on?.split(',').map(x=>x.trim()).filter(Boolean)??(options.once!==undefined?[]:defaults[name]||[])),...(options.once?.split(',').map(x=>x.trim()).filter(Boolean)||[])])],once:new Set(options.once?.split(',').map(x=>x.trim()).filter(Boolean)||[]),controller:new AbortController()};
- }
- function apply(el,key,raw,deactivate,source,prefix,isActive){
-  const values=Array.isArray(raw)?raw:typeof raw==='string'?raw.split(',').map(x=>x.trim()):[raw];
-  if(key==='class'){const old=values.find(v=>v.split(' ').every(c=>el.classList.contains(c)))||'';const value=next(values,old,deactivate);if(old)el.classList.remove(...old.split(' '));if(value)el.classList.add(...value.split(' '));return;}
-  if(key==='style'){const old=values.find(v=>el.getAttribute('style')?.replace(/\s/g,'').includes(v.replace(/\s/g,'')))||'';if(old)el.style.removeProperty(old.split(':')[0].trim());const value=next(values,old,deactivate);if(value)for(const s of value.split(';')){const i=s.indexOf(':');if(i>0)el.style.setProperty(s.slice(0,i).trim(),s.slice(i+1).trim());}return;}
-  if(key.toLowerCase()==='$value'&&el.setValue){const old=el.getValue();const write = value => {
-    if (isActive()) {
-     const dispatch = el === source && ["input", "change"].includes(prefix) ? true : undefined;
-     return el.setValue(next(values, value, deactivate), { dispatch });
-    }
-   };return old?.then?old.then(write):write(old);}
-  let target=el;const explicit=key.startsWith('$');if(explicit){const parts=key.slice(1).split('.');key=parts.pop();for(const part of parts){target=target[property(target,part)];if(target==null)return;}}
-  const actual=explicit?property(target,key):key;
-  if(explicit){const old=target[actual];const value=next(values,old,deactivate);if(typeof old==='function'){return old.call(target,value);}else target[actual]=value;}else if(booleanAttributes.has(key.toLowerCase())){const enabled=value=>value!==false&&value!==null&&value!==undefined&&String(value).toLowerCase()!=='false';const states=values.map(enabled);el.toggleAttribute(key,!deactivate&&next(states,el.hasAttribute(key),false)===true);}else el.setAttribute(key,next(values,el.getAttribute(key),deactivate));
  }
  async function applyEntries(target,source,eventRoot,prefix,plan,op,rawValue,eventSource,isActive){
   const [rawKey]=op;
@@ -90,7 +68,14 @@ export function createEngine(root = document, deps = {}) {
    }else if(lower==='$insertadjacentelement'){
     const element=plan.options.element?query(source,plan.options.element,prefix)[0]:null;
     if(element)result=target.insertAdjacentElement(item,element);
-   }else result=apply(target,key,item,source!==eventRoot,eventSource,prefix,isActive);
+   }else result=setData({
+    elements:[target],
+    data:{[key]:item},
+    cycle:true,
+    deactivate:source!==eventRoot,
+    dispatch:target===eventSource&&["input","change"].includes(prefix)?true:undefined,
+    isActive
+   });
    if(result?.then)await result;
   }
  }
@@ -199,7 +184,6 @@ const engine = createEngine(document, {
     knownTargets,
     evaluateAsync,
     queryElements,
-    resolveProperty,
     getAttribute,
     actions,
     observer,
