@@ -237,6 +237,32 @@ try {
         await page.close();
     }
 
+    // Explicit controls use shared collection and assignment.
+    {
+        const page = await browser.newPage();
+        await page.setContent(`<!doctype html>
+          <button id="controls" click-controls="first, missing, second, first" click-query="#ignored" click.title="one,two" click.$textContent="updated"></button>
+          <p id="first" key="title"></p><p id="second"></p><p id="ignored"></p>
+          <button id="whole" click-key="{}" click.title="lower"></button>`);
+        await page.addScriptTag({ content: rewrittenBundle });
+        const result = await page.evaluate(async () => {
+            const whole = document.getElementById("whole");
+            whole.getValue = () => ({ title: "higher" });
+            for (const button of [document.getElementById("controls"), whole]) {
+                const done = new Promise(resolve => button.addEventListener("clickEnd", resolve, { once: true }));
+                button.click();
+                await done;
+            }
+            return ["first", "second", "ignored", "whole"].map(id => {
+                const element = document.getElementById(id);
+                return [element.title, element.textContent];
+            });
+        });
+        assert.deepEqual(result, [["one", "updated"], ["one", "updated"], ["", ""], ["higher", ""]]);
+        summary.integration.sharedData = result;
+        await page.close();
+    }
+
     // A disposed declaration must stop after a pending operation settles.
     {
         const page = await browser.newPage();
