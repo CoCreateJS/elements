@@ -16,6 +16,7 @@ export function createState({ root = document, window: win = root.defaultView,
     const history = win.history;
     const controller = new AbortController();
     const options = { signal: controller.signal };
+    const listeners = new WeakSet();
     const readers = () => root.querySelectorAll("[state-id], [id]");
     const keys = element => ids(element.getAttribute("state-id") || element.id);
     const snapshot = () => ({
@@ -79,16 +80,29 @@ export function createState({ root = document, window: win = root.defaultView,
         await restore();
     }
     function listen(source) {
+        if (listeners.has(source)) return;
+        listeners.add(source);
         for (const event of ids(source.getAttribute("state-on") || "click"))
             source.addEventListener(event, () => activate(source).catch(console.error), options);
     }
     async function init() {
         if (!history.state?.sessionState) history.replaceState({ ...history.state, ...snapshot() }, "", win.location.href);
         win.addEventListener("popstate", pop, options);
-        win.addEventListener("pageshow", () => { void sync(); }, options);
+        const syncVisible = () => {
+            if (root.visibilityState === "visible") void sync();
+        };
+        win.addEventListener("pageshow", syncVisible, options);
+        win.addEventListener("focus", syncVisible, options);
+        root.addEventListener?.("visibilitychange", syncVisible, options);
+        win.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", sync, options);
         win.navigator.serviceWorker?.addEventListener("controllerchange", () => { void sync(); }, options);
+        for (const source of root.querySelectorAll("*")) {
+            if (source.hasAttribute?.("state") || source.hasAttribute?.("state-key") ||
+                Array.from(source.attributes || []).some(attribute => attribute.name.startsWith("state.")))
+                listen(source);
+        }
         await restore();
-        void sync();
+        syncVisible();
     }
     return { init, listen, activate, write, restore, sync, dispose: () => controller.abort() };
 }
