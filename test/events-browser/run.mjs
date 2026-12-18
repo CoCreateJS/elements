@@ -178,7 +178,7 @@ try {
     }
 
     // Exercise the bundled client with its real local Evaluate, Actions, Observer,
-    // Utils, and Element Prototype dependencies.
+    // Utils, and the Elements Prototype dependencies.
     {
         const page = await browser.newPage();
         await page.setContent(`<!doctype html>
@@ -220,7 +220,7 @@ try {
         check("bundled direct assignment", summary.integration.client.direct, "direct");
         check("bundled action assignment", summary.integration.client.action, "action-ran");
         check("bundled JSON expression", summary.integration.client.evaluate, "ast");
-        check("bundled Element Prototype value", summary.integration.client.elementPrototype, "through-prototype");
+        check("bundled Elements Prototype value", summary.integration.client.elementPrototype, "through-prototype");
         check("bundled observer", summary.integration.client.observer, "observed");
         check("bundled exposed methods", summary.integration.client.exposedMethods.length, 9);
         console.log("client", JSON.stringify(summary.integration.client));

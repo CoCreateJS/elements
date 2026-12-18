@@ -12,7 +12,7 @@ yarn add @cocreate/elements
 import elements from "@cocreate/elements";
 ```
 
-Importing the module initializes its features and registers Observer and Actions integrations. Database bindings require an initialized CoCreate DB client at `window.CoCreate.db`. Element Prototype supplies value methods.
+Importing the module initializes its features and registers Observer and Actions integrations. Database bindings require an initialized CoCreate DB client at `window.CoCreate.db`. The integrated Elements Prototype API supplies value methods.
 
 ## Database bindings
 
@@ -185,7 +185,7 @@ await document.querySelector("[object]").save();
 await reset({ form: document.querySelector("form") });
 ```
 
-Methods are installed according to binding: read/save for DB bindings, getData/setData for data-prefix containers, and an `element.filter` controller for filter controls and targets. Value methods come from Element Prototype. The module exports feature namespaces rather than a centralized CRUD registry.
+Methods are installed according to binding: read/save for DB bindings, getData/setData for data-prefix containers, and an `element.filter` controller for filter controls and targets. Value methods come from the integrated Elements Prototype API. The module exports feature namespaces rather than a centralized CRUD registry.
 
 ## Development and validation
 

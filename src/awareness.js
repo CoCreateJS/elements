@@ -155,7 +155,7 @@ async function setValue(element, response, state, behavior = "read") {
     if (!record) return;
     const value = resolveValue(element, response, binding, [record]);
     // Unmatched keys (including native write instructions) leave the value
-    // unchanged. Element Prototype marks programmatic changes with detail.skip.
+    // unchanged. The Prototype value methods mark programmatic changes with detail.skip.
     await deliverData(element, response, value);
 }
 
