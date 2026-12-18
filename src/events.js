@@ -61,7 +61,10 @@ export function createEngine(root = document, deps = {}) {
   if(key==='class'){const old=values.find(v=>v.split(' ').every(c=>el.classList.contains(c)))||'';const value=next(values,old,deactivate);if(old)el.classList.remove(...old.split(' '));if(value)el.classList.add(...value.split(' '));return;}
   if(key==='style'){const old=values.find(v=>el.getAttribute('style')?.replace(/\s/g,'').includes(v.replace(/\s/g,'')))||'';if(old)el.style.removeProperty(old.split(':')[0].trim());const value=next(values,old,deactivate);if(value)for(const s of value.split(';')){const i=s.indexOf(':');if(i>0)el.style.setProperty(s.slice(0,i).trim(),s.slice(i+1).trim());}return;}
   if(key.toLowerCase()==='$value'&&el.setValue){const old=el.getValue();const write = value => {
-    if (isActive()) return el.setValue(next(values,value,deactivate),el===source&&['input','change'].includes(prefix)?true:undefined);
+    if (isActive()) {
+     const dispatch = el === source && ["input", "change"].includes(prefix) ? true : undefined;
+     return el.setValue(next(values, value, deactivate), { dispatch });
+    }
    };return old?.then?old.then(write):write(old);}
   let target=el;const explicit=key.startsWith('$');if(explicit){const parts=key.slice(1).split('.');key=parts.pop();for(const part of parts){target=target[property(target,part)];if(target==null)return;}}
   const actual=explicit?property(target,key):key;

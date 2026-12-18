@@ -112,9 +112,9 @@ class Element {
         for (const callback of this.events.get("input") ?? [])
             await callback({ target: this, currentTarget: this, detail });
     }
-    async setValue(value, skip) {
+    async setValue(value, options) {
         this.value = value;
-        await this.input({ skip });
+        await this.input({ skip: options?.dispatch ?? true });
     }
     async getValue() { return this.value; }
 }
@@ -1239,9 +1239,9 @@ test("isolated leaf awareness contract", async t => {
         let started;
         const began = new Promise(resolve => { started = resolve; });
         const gate = new Promise(resolve => { release = resolve; });
-        first.setValue = async (value, skip) => {
+        first.setValue = async (value, options) => {
             if (value === "older") { started(); await gate; }
-            return originalSetValue(value, skip);
+            return originalSetValue(value, options);
         };
         const response = (uuid, name, email = undefined) => ({
             success: true, execute: "db.object.update", array: "contacts",
@@ -1266,9 +1266,9 @@ test("isolated leaf awareness contract", async t => {
             let releaseIndependent;
             const independentGate = new Promise(resolve => { releaseIndependent = resolve; });
             const previousIndependent = independent.setValue.bind(independent);
-            independent.setValue = async (value, skip) => {
+            independent.setValue = async (value, options) => {
                 if (value === "blocked") await independentGate;
-                return previousIndependent(value, skip);
+                return previousIndependent(value, options);
             };
             const blocked = emit("awareness.sequence-independent", response("sequence-independent", "blocked"));
             await settle();
@@ -1279,9 +1279,9 @@ test("isolated leaf awareness contract", async t => {
 
             // Failed updates are reported and do not poison the next queued delivery.
             let rejectOnce = true;
-            first.setValue = async (value, skip) => {
+            first.setValue = async (value, options) => {
                 if (value === "reject-me" && rejectOnce) { rejectOnce = false; throw new Error("setter rejected"); }
-                return originalSetValue(value, skip);
+                return originalSetValue(value, options);
             };
             const logged = [];
             const originalError = console.error;
@@ -1312,11 +1312,11 @@ test("isolated leaf awareness contract", async t => {
         const gate = new Promise(resolve => { release = resolve; });
         const secondStarted = new Promise(resolve => { startSecond = resolve; });
         const secondGate = new Promise(resolve => { releaseSecond = resolve; });
-        field.setValue = async (value, skip) => {
+        field.setValue = async (value, options) => {
             if (value === "first") { entered.push(value); start(); await gate; }
             else if (value === "second") { entered.push(value); startSecond(); await secondGate; }
             else entered.push(value);
-            return original(value, skip);
+            return original(value, options);
         };
         const response = (uuid, value) => ({ success: true, execute: "db.object.update", array: "contacts", object: [{ uuid, name: value }] });
         try {
@@ -1347,9 +1347,9 @@ test("isolated leaf awareness contract", async t => {
         let start, release;
         const started = new Promise(resolve => { start = resolve; });
         const gate = new Promise(resolve => { release = resolve; });
-        first.setValue = async (value, skip) => {
+        first.setValue = async (value, options) => {
             if (value === "active-old") { start(); await gate; }
-            return original(value, skip);
+            return original(value, options);
         };
         const response = (uuid, name, email) => ({ success: true, execute: "db.object.update", array: "contacts", object: [{ uuid, name, email }] });
         try {
@@ -1377,10 +1377,10 @@ test("isolated leaf awareness contract", async t => {
             const disconnectGate = new Promise(resolve => { disconnectRelease = resolve; });
             let assignments = 0;
             const setValue = disconnected.setValue.bind(disconnected);
-            disconnected.setValue = async (value, skip) => {
+            disconnected.setValue = async (value, options) => {
                 assignments++;
                 if (value === "hold") { disconnectStart(); await disconnectGate; }
-                return setValue(value, skip);
+                return setValue(value, options);
             };
             const current = emit("awareness.lifecycle-disconnected", response("lifecycle-disconnected", "hold"));
             await disconnectStarted;

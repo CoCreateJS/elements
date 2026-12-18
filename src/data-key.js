@@ -64,7 +64,7 @@ async function writeData(data, prefix) {
             const path = pathFor(name, key);
             if (path.split(/[.\\[\\]]/).some(part => ["__proto__", "constructor", "prototype"].includes(part))) continue;
             const value = key === "{}" ? (name ? data[name] : data) : getValueFromObject(data, path);
-            if (value !== undefined) await field.setValue(value, true);
+            if (value !== undefined) await field.setValue(value, { dataKey: name || undefined });
         }
     }
 }

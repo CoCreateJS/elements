@@ -68,7 +68,7 @@ test('reset clears each eligible field once, awaits assignment and preserves res
     const calls = [];
     const field = (tagName, mode) => ({
         tagName, getAttribute: name => name === 'reset' ? mode : null,
-        async setValue(value, skip) { await Promise.resolve(); calls.push([this, value, skip]); }
+        async setValue(value, options) { await Promise.resolve(); calls.push([this, value, options?.dispatch ?? true]); }
     });
     const input = field('INPUT'), custom = field('DIV'), excluded = field('INPUT', 'false');
     const button = field('BUTTON'), fieldset = field('FIELDSET');

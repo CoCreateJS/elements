@@ -57,7 +57,7 @@ async function reset(action) {
         if (["BUTTON", "FIELDSET"].includes(element.tagName)) continue;
         const resetMode = element.getAttribute("reset");
         if (resetMode === "false") continue;
-        await element.setValue("", true);
+        await element.setValue("");
     }
 }
 

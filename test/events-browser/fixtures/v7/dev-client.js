@@ -792,7 +792,7 @@ const CoCreateEvents = {
                             targetElement === sourceElement &&
                             ["input", "change"].includes(prefix)
                         ) {
-                            targetElement.setValue(newValue, true);
+                            targetElement.setValue(newValue);
                         } else {
                             targetElement.setValue(newValue);
                         }

@@ -71,7 +71,7 @@ Successful creation adopts the returned UUID on the resource owner. Subsequent s
 
 Other expressions beginning with `$` are delegated to Evaluate with record, records and response in scope. Unresolved expressions do not overwrite existing values. Native DB update instructions are processed by DB, not by an independent Elements update engine.
 
-Delivery uses the first applicable method: `renderData(response)`, `setData(response)`, or `setValue(value, true)` for a resolved field. Render and component implementations own their respective rendering and value behavior.
+Delivery uses the first applicable method: `renderData(response)`, `setData(response)`, or `setValue(value)` for a resolved field. Render and component implementations own their respective rendering and value behavior.
 
 ### Filtering and awareness
 
@@ -143,7 +143,7 @@ Delete targets must explicitly declare an array and a nonempty existing object U
 
 Save and delete actions abort on unsuccessful or missing database responses or thrown exceptions. Subsequent actions do not execute on failure. Multiple requests are not transactional: previously successful operations are not rolled back.
 
-Reset clears form controls and keyed descendants through setValue("", true), excluding buttons, fieldsets and reset="false" fields. It does not clear the object attribute.
+Reset clears form controls and keyed descendants through setValue(""), excluding buttons, fieldsets and reset="false" fields. It does not clear the object attribute.
 
 ```html
 <form submit-query="#save">

@@ -118,7 +118,7 @@ function resolveValue(element, response, binding, records, filtered = false) {
 async function deliverData(element, data, value, input = false) {
     if (typeof element.renderData === "function") return element.renderData(data);
     if (typeof element.setData === "function") return element.setData(data);
-    if (!input && value !== undefined) return element.setValue(value, true);
+    if (!input && value !== undefined) return element.setValue(value);
 }
 
 async function receiveInput(event) {

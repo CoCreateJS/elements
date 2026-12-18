@@ -42,8 +42,13 @@ function fixture(prefix = '') {
             getAttribute: name => attrs[name] ?? null,
             hasAttribute: name => Object.hasOwn(attrs, name),
             closest: selector => selector === '[data-key]' ? owner : null,
-            getValue: async () => value,
-            setValue: async (next, skip) => { assert.equal(skip, true); value = next; },
+            getValueOptions: undefined,
+            getValue: async options => { node.getValueOptions = options; return value; },
+            setValue: async (next, options) => {
+                const attribute = Object.keys(attrs).find(name => name.endsWith('-key'));
+                assert.equal(options?.dataKey, attribute?.slice(0, -4));
+                value = next;
+            },
             get value() { return value; }
         };
         form.elements.push(node);
@@ -60,6 +65,7 @@ test('data-key collects independent field keys without resource attributes', asy
     field('key', 'secret');
     initialize(form);
     assert.deepEqual(JSON.parse(JSON.stringify(await form.getData())), { name: 'Acme', _id: 'org-1', key: 'secret' });
+    assert.equal(form.elements[0].getValueOptions, undefined);
 });
 
 test('data-key assigns nested values and respects set-data=false', async () => {
@@ -109,6 +115,8 @@ test('named namespaces and envelope keys can be collected together or separately
     assert.deepEqual(JSON.parse(JSON.stringify(await form.getData())), {
         execute: 'stripe.charge', stripe: { amount: 42 }, ai: { prompt: 'hello' }
     });
+    assert.deepEqual(amount.getValueOptions, { dataKey: 'stripe' });
+    assert.deepEqual(prompt.getValueOptions, { dataKey: 'ai' });
     assert.deepEqual(JSON.parse(JSON.stringify(await form.getData('stripe'))), {
         execute: 'stripe.charge', stripe: { amount: 42 }
     });
