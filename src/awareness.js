@@ -560,9 +560,13 @@ function initializeBinding(element, binding) {
             state.revision++;
             if (binding.filtered) return state.branchListener(response);
             await setValue(element, response, state, "update");
-            if (binding.isForm && element[stateKey] === state)
-                for (const field of fields(element))
-                    await setValue(field, response, field[stateKey], "update");
+            if (binding.isForm && element[stateKey] === state) {
+                const targets = fields(element).map(field => ({ field, state: field[stateKey] }));
+                for (const target of targets) {
+                    if (element[stateKey] !== state || !element.isConnected) break;
+                    await setValue(target.field, response, target.state, "update");
+                }
+            }
         };
         element.awareness = state;
         on(state.event, state.listener);
