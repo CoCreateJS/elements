@@ -1,5 +1,5 @@
 // Declarative resource binding and awareness lifecycle.
-import Actions from "@cocreate/actions";
+import Actions from "./actions.js";
 import "./prototype/index.js";
 import Observer from "@cocreate/observer";
 import { on, off } from "@cocreate/utils";

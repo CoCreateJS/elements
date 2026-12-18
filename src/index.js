@@ -21,8 +21,8 @@
  * you must obtain a commercial license from CoCreate LLC.
  * For details, visit <https://CoCreateJS.com/licenses/> or contact us at sales@CoCreateJS.com.
  */
-import "@cocreate/actions";
 import "./prototype/index.js";
+import actions from "./actions.js";
 import * as awareness from "./awareness.js";
 import * as getData from "./get-data.js";
 import * as formHandler from "./formHandler.js";
@@ -32,9 +32,10 @@ import events from "./events.js";
 
 const { reset } = formHandler;
 
-export { awareness, getData, formHandler, iframeHandler, hrefHandler, events, reset };
+export { actions, awareness, getData, formHandler, iframeHandler, hrefHandler, events, reset };
 
 export default {
+    actions,
     awareness,
     getData,
     formHandler,

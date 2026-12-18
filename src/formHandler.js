@@ -1,6 +1,6 @@
 import Observer from "@cocreate/observer";
 import { queryElements } from "@cocreate/utils";
-import Action from "@cocreate/actions";
+import Action from "./actions.js";
 import "./prototype/index.js";
 
 function init(form) {

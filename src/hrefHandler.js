@@ -1,4 +1,4 @@
-import Actions from "@cocreate/actions";
+import Actions from "./actions.js";
 import { queryElements } from "@cocreate/utils";
 
 const selector = "[href], [target]";

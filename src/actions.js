@@ -1,6 +1,6 @@
 import Observer from "@cocreate/observer";
 import { queryElements, uid } from "@cocreate/utils";
-import "@cocreate/element-prototype";
+import "./prototype/index.js";
 
 const attribute = "actions";
 const actionDefinitions = {};

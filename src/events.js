@@ -9,7 +9,7 @@
 
 import { evaluateAsync } from "@cocreate/evaluate";
 import { getData, queryElements, setData } from "@cocreate/utils";
-import actions from "@cocreate/actions";
+import actions from "./actions.js";
 import "./prototype/index.js";
 import observer from "@cocreate/observer";
 import { getAttribute } from "./prototype/getAttribute.js";

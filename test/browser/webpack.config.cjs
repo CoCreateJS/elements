@@ -19,7 +19,7 @@ module.exports = {
     },
     resolve: {
         extensions: [".js"],
-        alias: { "@cocreate/element-prototype$": path.resolve(__dirname, "../../src/prototype/index.js") }
+        alias: { "@cocreate/actions$": path.resolve(__dirname, "../../src/actions.js"), "@cocreate/element-prototype$": path.resolve(__dirname, "../../src/prototype/index.js") }
     },
     performance: { hints: false }
 };
