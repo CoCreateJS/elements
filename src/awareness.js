@@ -182,11 +182,6 @@ function subscribeBranches(element, state, response, append) {
     element.awareness = state;
 }
 
-// The base filter describes a page, not the accumulated response window.
-function pageStart(query) {
-    return query.startingIndex ?? query.index ?? 0;
-}
-
 function setResponse(element, state, response) {
     // Native elements (e.g. <object>) may already have a data property.
     // The response always remains accessible through element.awareness.response.
@@ -209,9 +204,8 @@ async function applyFilteredResponse(element, state, response, query, mode, vers
 
     if (disabled(element.getAttribute(behavior))) return;
 
-    const page = response.filter ?? {};
-    const start = page.startingIndex ?? pageStart(query);
-    const end = page.index ?? start + response[type].length;
+    const page = response.filter;
+    if (!page) return;
     let records = response[type];
     const previous = state.response;
     if (append) {
@@ -225,20 +219,17 @@ async function applyFilteredResponse(element, state, response, query, mode, vers
             return true;
         })];
     }
-    const metadata = { ...query, ...page };
     const accumulated = {
         ...response,
         [type]: records,
         ...(append && (Array.isArray(previous.awareness) || Array.isArray(response.awareness))
             ? { awareness: [...new Set([...(previous.awareness ?? []), ...(response.awareness ?? [])])] } : {}),
         filter: {
-            ...metadata,
-            startingIndex: append ? previous.filter.startingIndex : start,
-            index: end,
-            limit: query.limit ?? 50
+            ...page,
+            startingIndex: append ? previous.filter.startingIndex : page.startingIndex
         }
     };
-    element.filter.index = end;
+    element.filter.index = page.index;
     element.filter.count = page.count;
     state.responseGeneration = generation;
     setResponse(element, state, accumulated);
