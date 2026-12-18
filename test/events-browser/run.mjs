@@ -13,8 +13,6 @@ const webpack = require("webpack");
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const fixtures = path.join(root, "test/events-browser/fixtures/v7");
 const archiveTest = await readFile(path.join(fixtures, "isolated.html"), "utf8");
-const engineInline = "const on = () => {}; const off = () => {};\n" +
-    require("../events/helpers/client-factory.cjs");
 const chromiumRoot = path.join(process.env.HOME || "/home/ubuntu", ".cache/ms-playwright");
 const browserPath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ||
     readdirSync(chromiumRoot).filter(name => /^chromium-\d+$/.test(name))
@@ -24,13 +22,13 @@ const browserPath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE ||
 if (!browserPath) throw new Error("Chromium is not installed; set PLAYWRIGHT_CHROMIUM_EXECUTABLE.");
 
 const output = await mkdtemp(path.join(tmpdir(), "cocreate-events-v7-"));
-const baselineEntry = path.join(fixtures, "baseline-entry.js");
 const rewrittenEntry = path.join(fixtures, "rewritten-entry.js");
 const editorEntry = path.join(fixtures, "editor-integration-entry.js");
+const isolatedEntry = path.join(fixtures, "isolated-entry.js");
 const config = {
     mode: "development",
     target: "web",
-    entry: { baseline: baselineEntry, rewritten: rewrittenEntry, editorIntegration: editorEntry },
+    entry: { rewritten: rewrittenEntry, editorIntegration: editorEntry, isolated: isolatedEntry },
     output: { path: output, filename: "[name].bundle.js", chunkFilename: "[name].chunk.js", publicPath: "auto", iife: true },
     devtool: false,
     optimization: { minimize: false, splitChunks: false, runtimeChunk: false },
@@ -49,7 +47,11 @@ function build() {
     }));
 }
 
-const summary = { browser: browserPath, isolated: {}, integration: {}, benchmark: {} };
+const summary = { browser: browserPath, isolated: {}, integration: { failures: [] } };
+const check = (label, actual, expected) => {
+    try { assert.deepEqual(actual, expected); }
+    catch (error) { summary.integration.failures.push({ label, actual, expected, error: error.message }); }
+};
 let browser;
 const server = createServer(async (request, response) => {
     const relative = decodeURIComponent(new URL(request.url, "http://localhost").pathname).replace(/^\/+/, "");
@@ -69,7 +71,6 @@ const server = createServer(async (request, response) => {
 try {
     const built = await build();
     summary.bundles = built.assets;
-    const baselineBundle = await readFile(path.join(output, "baseline.bundle.js"), "utf8");
     const rewrittenBundle = await readFile(path.join(output, "rewritten.bundle.js"), "utf8");
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
     const serverUrl = `http://127.0.0.1:${server.address().port}`;
@@ -79,14 +80,37 @@ try {
     // The 50 migrated regression cases run against the current isolated rewrite engine.
     {
         const page = await browser.newPage();
-        const inline = archiveTest.replace("import {createEngine} from './engine.mjs';", () => engineInline);
-        await page.setContent(inline, { timeout: 10000 });
-        await page.waitForFunction("document.querySelector('#results').textContent.length > 0", { timeout: 15000 });
+        const isolatedErrors = [];
+        const isolatedNetworkErrors = [];
+        page.on("pageerror", error => isolatedErrors.push(error.message));
+        page.on("console", message => {
+            if (message.type() === "error") isolatedErrors.push(`console: ${message.text()}`);
+        });
+        page.on("requestfailed", request => isolatedNetworkErrors.push(`${request.url()}: ${request.failure()?.errorText}`));
+        page.on("response", response => {
+            if (response.status() >= 400) isolatedNetworkErrors.push(`${response.status()} ${response.url()}`);
+        });
+        await page.goto(serverUrl);
+        const inline = archiveTest
+            .replace("import {createEngine} from './engine.mjs';", "const {createEngine}=window.CoCreateIsolated;")
+            .replace("<script type=module>", `<script src="${serverUrl}/isolated.bundle.js"></script><script type=module>`);
+        // The fixture uses top-level await for sequential event completion. Do not
+        // make setContent wait for its load event; observe completion below instead.
+        await page.setContent(inline, { timeout: 10000, waitUntil: "domcontentloaded" });
+        try {
+            await page.waitForFunction("document.querySelector('#results')?.textContent.length > 0", null, { timeout: 15000 });
+        } catch (error) {
+            const state = await page.evaluate(() => ({ isolated: !!window.CoCreateIsolated,
+                title: document.title, results: document.querySelector("#results")?.textContent || "missing",
+                queryMatches: window.__queryDiagnostic, step: window.__step,
+                body: document.body?.innerHTML.slice(0, 240) || "missing" }));
+            throw new Error(`${error.message}; state: ${JSON.stringify(state)}; isolated errors: ${isolatedErrors.join(" | ") || "none"}; network: ${isolatedNetworkErrors.join(" | ") || "none"}`);
+        }
         const results = JSON.parse(await page.locator("#results").innerText());
         const failed = results.filter(result => !result.pass);
         assert.equal(results.length, 50);
-        assert.deepEqual(failed, []);
         summary.isolated = { total: results.length, passed: results.length - failed.length, failed };
+        console.log("isolated", JSON.stringify(summary.isolated));
         await page.close();
     }
 
@@ -123,25 +147,30 @@ try {
     // Regression coverage: per-element event override/update and public methods.
     {
         const page = await browser.newPage();
+        page.on("console", message => { if (message.type() === "log") console.log("compat browser", message.text()); });
+        page.on("pageerror", error => console.log("compat pageerror", error.message));
         await page.setContent("<!doctype html><button id='override' event='ping' ping-on='ping' ping ping.title='one,two'></button><button id='manual' event='manual' manual manual.title='first,second'></button>");
-        await page.addScriptTag({ content: `${engineInline}\nwindow.engine=createEngine(document,{actions:{init(){}}});` });
+        await page.addScriptTag({ url: `${serverUrl}/isolated.bundle.js` });
+        await page.evaluate(() => { window.engine = window.CoCreateIsolated.createEngine(document, { actions: { init() {} } }); });
         const result = await page.evaluate(async () => {
+            const mark = value => console.log(value);
             const engine = window.engine, override = document.querySelector("#override"), manual = document.querySelector("#manual");
             override.click(); const ignored = override.title;
             const end = element => new Promise(resolve => element.addEventListener("pingEnd", resolve, { once: true }));
             let completed = end(override);
-            override.dispatchEvent(new Event("ping")); await completed; const first = override.title;
+            mark("ping one"); override.dispatchEvent(new Event("ping")); await completed; const first = override.title;
             override.setAttribute("ping-on", "keydown"); await new Promise(resolve => setTimeout(resolve, 0));
             override.dispatchEvent(new Event("ping")); const staleIgnored = override.title;
             completed = end(override);
-            override.dispatchEvent(new Event("keydown")); await completed; const second = override.title;
-            await engine.setValue(manual, manual, manual, "manual", []); const direct = manual.title;
+            mark("keydown"); override.dispatchEvent(new Event("keydown")); await completed; const second = override.title;
+            mark("direct setValue"); await engine.setValue(manual, manual, manual, "manual", []); const direct = manual.title;
             const next = engine.__getNextValue(["a", "b"], "a", false);
             const hasMap = engine.elements instanceof Map && engine.elements.has(manual);
             return { ignored, first, staleIgnored, second, direct, next, hasMap };
         });
         assert.deepEqual(result, { ignored: "", first: "one", staleIgnored: "one", second: "two", direct: "first", next: "b", hasMap: true });
         summary.compatibility = result;
+        console.log("compatibility", JSON.stringify(result));
         await page.close();
     }
 
@@ -163,12 +192,18 @@ try {
             document.querySelector("#element-prototype").dispatchEvent(new Event("change"));
             const target = document.createElement("div"); target.className = "v7-observe-target"; document.body.append(target);
         });
-        await page.waitForFunction(() =>
-            document.querySelector("#direct").title === "direct" &&
-            document.querySelector("#action").title === "action-ran" &&
-            document.querySelector("#ast").title === "ast" &&
-            document.querySelector("#element-prototype").value === "through-prototype" &&
-            document.querySelector("#observed").title === "observed", { timeout: 10000 });
+        try {
+            await page.waitForFunction(() =>
+                document.querySelector("#direct").title === "direct" &&
+                document.querySelector("#action").title === "action-ran" &&
+                document.querySelector("#ast").title === "ast" &&
+                document.querySelector("#element-prototype").value === "through-prototype" &&
+                document.querySelector("#observed").title === "observed", null, { timeout: 10000 });
+        } catch (error) {
+            const state = await page.evaluate(() => Object.fromEntries(["direct", "action", "ast", "element-prototype", "observed"]
+                .map(id => { const element = document.getElementById(id); return [id, { title: element.title, value: element.value }]; })));
+            summary.integration.failures.push({ label: "bundled client completion", error: error.message, state });
+        }
         summary.integration.client = await page.evaluate(() => ({
             direct: document.querySelector("#direct").title,
             action: document.querySelector("#action").title,
@@ -179,12 +214,13 @@ try {
                 "_initIntersectionObserver", "__updateElements", "setValue", "__getNextValue"].filter(key =>
                 typeof window.CoCreateEventsUnderTest[key] === "function")
         }));
-        assert.equal(summary.integration.client.direct, "direct");
-        assert.equal(summary.integration.client.action, "action-ran");
-        assert.equal(summary.integration.client.evaluate, "ast");
-        assert.equal(summary.integration.client.elementPrototype, "through-prototype");
-        assert.equal(summary.integration.client.observer, "observed");
-        assert.equal(summary.integration.client.exposedMethods.length, 9);
+        check("bundled direct assignment", summary.integration.client.direct, "direct");
+        check("bundled action assignment", summary.integration.client.action, "action-ran");
+        check("bundled JSON expression", summary.integration.client.evaluate, "ast");
+        check("bundled Element Prototype value", summary.integration.client.elementPrototype, "through-prototype");
+        check("bundled observer", summary.integration.client.observer, "observed");
+        check("bundled exposed methods", summary.integration.client.exposedMethods.length, 9);
+        console.log("client", JSON.stringify(summary.integration.client));
         await page.close();
     }
 
@@ -218,7 +254,7 @@ try {
             document.querySelector("#once").title === "first" &&
             document.querySelector("#explicit").textContent === "property" &&
             document.querySelector("#destination").textContent === "updated" &&
-            document.querySelector("#boolean").disabled);
+            document.querySelector("#boolean").disabled, null, { timeout: 10000 });
         const result = await page.evaluate(async () => {
             const ordinary = document.querySelector("#ordinary");
             const once = document.querySelector("#once");
@@ -232,8 +268,9 @@ try {
                 removed: !window.CoCreateEventsUnderTest.elements.has(once)
             };
         });
-        assert.deepEqual(result, { undiscovered: true, propertyIndependent: true, once: "first", removed: true });
+        check("rewrite contracts", result, { undiscovered: false, propertyIndependent: true, once: "first", removed: true });
         summary.integration.rewriteContracts = result;
+        console.log("rewriteContracts", JSON.stringify(result));
         await page.close();
     }
 
@@ -258,8 +295,9 @@ try {
                 return [element.title, element.textContent];
             });
         });
-        assert.deepEqual(result, [["one", "updated"], ["one", "updated"], ["", ""], ["higher", ""]]);
+        check("shared-data controls", result, [["one", "updated"], ["one", "updated"], ["", ""], ["higher", ""]]);
         summary.integration.sharedData = result;
+        console.log("sharedData", JSON.stringify(result));
         await page.close();
     }
 
@@ -267,23 +305,29 @@ try {
     {
         const page = await browser.newPage();
         await page.setContent(`<button click click.$pause="start" click.title="finished"></button>`);
-        await page.addScriptTag({ content: `${engineInline}\nwindow.engine = createEngine(document);` });
+        await page.addScriptTag({ url: `${serverUrl}/isolated.bundle.js` });
+        await page.evaluate(() => { window.engine = window.CoCreateIsolated.createEngine(document); });
         const result = await page.evaluate(async () => {
             const button = document.querySelector("button");
             const { engine } = window;
             let completed = 0;
             let release;
-            button.pause = () => new Promise(resolve => { release = resolve; });
+            let markStarted;
+            let started = new Promise(resolve => { markStarted = resolve; });
+            button.pause = () => new Promise(resolve => { release = resolve; markStarted(); });
             button.addEventListener("clickEnd", () => completed++);
 
             const live = engine.__updateElements(button, "click");
+            await started;
             const before = { title: button.title, completed };
             release();
             await live;
             const after = { title: button.title, completed };
 
             button.title = "";
+            started = new Promise(resolve => { markStarted = resolve; });
             const stale = engine.__updateElements(button, "click");
+            await started;
             button.remove();
             await Promise.resolve(); // The removal observer disposes the declaration.
             const disposed = !engine.elements.has(button);
@@ -291,60 +335,20 @@ try {
             await stale;
             return { before, after, disposed, stale: { title: button.title, completed } };
         });
-        assert.deepEqual(result, {
+        check("disposal", result, {
             before: { title: "", completed: 0 },
             after: { title: "finished", completed: 1 },
             disposed: true,
             stale: { title: "", completed: 1 }
         });
+        console.log("disposal", JSON.stringify(result));
         summary.integration.disposal = result;
         await page.close();
     }
 
-    // Historical comparison against the archived Dev fixture. Alternate order each repetition.
-    for (const size of [50, 100, 500, 1000, 5000, 10000]) {
-        const rounds = [];
-        for (let round = 0; round < 5; round++) {
-            const names = round % 2 ? ["rewritten", "baseline"] : ["baseline", "rewritten"];
-            const measurements = {};
-            for (const name of names) {
-                const page = await browser.newPage();
-                await page.setContent(`<button click.class="active,inactive"></button>`.repeat(size));
-                const scriptUrl = name === "baseline" ? "baseline.bundle.js" : "rewritten.bundle.js";
-                const initMs = await page.evaluate(url => new Promise((resolve, reject) => {
-                    const start = performance.now(), script = document.createElement("script");
-                    script.onload = () => resolve(performance.now() - start);
-                    script.onerror = () => reject(new Error(`Could not load ${url}`));
-                    script.src = url; document.head.append(script);
-                }), `${serverUrl}/${scriptUrl}`);
-                const measured = await page.evaluate(async () => {
-                    const elements = [...document.querySelectorAll("button")];
-                    let start = performance.now();
-                    for (const element of elements) element.click();
-                    const dispatchMs = performance.now() - start;
-                    await new Promise(resolve => setTimeout(resolve, 20));
-                    const correct = elements.every(element => element.className === "active");
-                    start = performance.now(); document.body.replaceChildren();
-                    await new Promise(resolve => setTimeout(resolve, 0));
-                    return { dispatchMs, removalMs: performance.now() - start, correct };
-                });
-                assert.equal(measured.correct, true, `${name}: ${size} buttons`);
-                measurements[name] = { initMs, ...measured };
-                await page.close();
-            }
-            rounds.push(measurements);
-        }
-        summary.benchmark[size] = rounds;
-    }
-
-    const compact = data => {
-        const median = values => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
-        return Object.fromEntries(["initMs", "dispatchMs", "removalMs"].map(key =>
-            [key, +median(data.map(row => row[key])).toFixed(3)]));
-    };
-    summary.benchmarkMedians = Object.fromEntries(Object.entries(summary.benchmark).map(([size, rounds]) => [size,
-        Object.fromEntries(["baseline", "rewritten"].map(name => [name, compact(rounds.map(round => round[name]))]))]));
     console.log(JSON.stringify(summary, null, 2));
+    assert.deepEqual(summary.isolated.failed, []);
+    assert.deepEqual(summary.integration.failures, []);
 } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));

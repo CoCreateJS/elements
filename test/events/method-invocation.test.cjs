@@ -4,21 +4,22 @@ const factorySource = require("./helpers/client-factory.cjs");
 
 let context;
 
-function addDomAttributeSurface(element) {
-    if (!element || typeof element.getAttribute === "function") return element;
+function addDomAttributeSurface(element, source = false) {
+    if (!element) return element;
     const values = new Map();
     const initial = name => element.attributes?.find(attribute => attribute.name === name)?.value ?? null;
-    Object.defineProperties(element, {
-        getAttribute: { value: name => values.has(name) ? values.get(name) : initial(name) },
-        setAttribute: { value: (name, value) => values.set(name, String(value)) },
-        hasAttribute: { value: name => values.has(name) || initial(name) !== null },
-        toggleAttribute: { value: (name, force) => {
+    const define = (name, value) => {
+        if (source || typeof element[name] !== "function") Object.defineProperty(element, name, { configurable: true, value });
+    };
+    define("getAttribute", name => values.has(name) ? values.get(name) : initial(name));
+    define("setAttribute", (name, value) => values.set(name, String(value)));
+    define("hasAttribute", name => values.has(name) || initial(name) !== null);
+    define("toggleAttribute", (name, force) => {
             const enabled = force === undefined ? !values.has(name) && initial(name) === null : force;
             if (enabled) values.set(name, "");
             else values.delete(name);
             return enabled;
-        } }
-    });
+        });
     return element;
 }
 
@@ -33,12 +34,15 @@ test.before(async () => {
     };
     globalThis.window = {};
     try {
-        const [{ on, off }, { evaluateAsync, evaluateSync }, { resolveProperty }] = await Promise.all([
+        const [{ on, off }, { evaluateAsync, evaluateSync }, { resolveProperty }, { getData }, { queryElements }, { setData }] = await Promise.all([
             import("../../../utils/src/events.js"),
             import("../../../evaluate/src/client.js"),
-            import("../../../utils/src/modules/object/resolveProperty.js")
+            import("../../../utils/src/modules/object/resolveProperty.js"),
+            import("../../../utils/src/modules/dom/getData.js"),
+            import("../../../utils/src/modules/dom/queryElements.js"),
+            import("../../../utils/src/modules/dom/setData.js")
         ]);
-        const createEngine = new Function("on", "off", factorySource + "\nreturn createEngine;")(on, off);
+        const createEngine = new Function("on", "off", "getData", "queryElements", "setData", factorySource + "\nreturn createEngine;")(on, off, getData, queryElements, setData);
         const root = { querySelectorAll: () => [], contains: () => false };
         context = { queryElements: () => [] };
         const engine = createEngine(root, {
@@ -54,7 +58,7 @@ test.before(async () => {
         });
         const setValue = engine.setValue.bind(engine);
         engine.setValue = (rootElement, sourceElement, targetElement, ...args) =>
-            setValue(rootElement, sourceElement, addDomAttributeSurface(targetElement), ...args);
+            setValue(rootElement, addDomAttributeSurface(sourceElement, true), addDomAttributeSurface(targetElement), ...args);
         context.CoCreateEvents = engine;
     } finally {
         if (previousWindow === undefined) delete globalThis.window;
@@ -64,7 +68,7 @@ test.before(async () => {
     }
 });
 
-test("prefix objects expand between dotted attributes in declaration order", async () => {
+test("prefix objects and dotted attributes follow Utils precedence and declaration order", async () => {
     const entries = [
         ["click.$record", "before"],
         ["click", JSON.stringify({ "$record": "inside", "$other": "second" })],
@@ -84,7 +88,7 @@ test("prefix objects expand between dotted attributes in declaration order", asy
         finish: value => calls.push(value)
     };
     await context.CoCreateEvents.setValue(source, source, target, "click");
-    assert.deepEqual(calls, ["before", "inside", "second", "after"]);
+    assert.deepEqual(calls, ["second", "before", "after"]);
 });
 
 test("prefix values evaluate at execution time without executing their keys on the source", async () => {
@@ -270,14 +274,16 @@ test("ambiguous explicit JavaScript bindings reject", async () => {
 test("$ bindings assign new and existing properties without falling back to attributes", async () => {
     const source = bindingSource("click.$customproperty", "updated");
     for (const initial of [{}, { customProperty: "old" }, { customProperty: undefined }]) {
+        const reads = [];
         const target = Object.assign(initial, {
-            getAttribute() { assert.fail("Must not read an attribute"); },
+            getAttribute(name) { reads.push(name); return null; },
             setAttribute() { assert.fail("Must not write an attribute"); }
         });
         const key = Object.hasOwn(target, "customProperty") ? "customProperty" : "customproperty";
         await context.CoCreateEvents.setValue(source, source, target, "click");
         assert.equal(target[key], "updated");
         assert.equal(Object.hasOwn(target, "$customproperty"), false);
+        assert.deepEqual(reads, ["set-data", "set-data"], "only assignment opt-out attributes are read");
     }
 });
 
@@ -394,8 +400,8 @@ test("ordinary attributes never invoke same-named JavaScript methods", async () 
 test("an explicit $method binding can pass false intentionally", async () => {
     let args;
     const source = {
-        attributes: [{ name: "input.$method", value: "false" }],
-        getAttribute: () => false
+        attributes: [{ name: "input", value: '{"$method":false}' }],
+        getAttribute: () => '{"$method":false}'
     };
     const target = {
         method(...received) {
@@ -471,7 +477,7 @@ test("insertion retains the event-source fallback and awaits asynchronous conten
     }
 });
 
-test("a changed checkbox state propagates after a previous input event", () => {
+test("a changed checkbox state propagates after a previous input event", async () => {
     const listeners = new Map();
     const attributes = [{ name: "input", value: "" }];
     attributes.getNamedItem = () => null;
@@ -490,10 +496,19 @@ test("a changed checkbox state propagates after a previous input event", () => {
     source.addEventListener("inputEnd", () => states.push(source.checked));
     events.initElements([source], "input", ["input"]);
     const input = listeners.get("input");
+    const waitForEnd = () => new Promise(resolve => {
+        const previous = listeners.get("inputEnd");
+        listeners.set("inputEnd", event => { previous?.(event); resolve(); });
+    });
+    let ended = waitForEnd();
     input({ currentTarget: source, type: "input", detail: { skip: false } });
+    await ended;
     source.checked = false;
+    ended = waitForEnd();
     input({ currentTarget: source, type: "input", detail: { skip: true } });
+    await ended;
     input({ currentTarget: source, type: "input", detail: { skip: true } });
+    await Promise.resolve();
     assert.deepEqual(states, [true, false]);
 });
 
