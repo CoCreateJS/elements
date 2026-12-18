@@ -305,6 +305,21 @@ async function readFiltered(element, state, options, mode, requested) {
     return response;
 }
 
+// Coalesce ordinary public reads; explicit options and internal page/field
+// operations retain their existing execution semantics.
+function scheduleRead(element, state, options) {
+    if (options !== undefined) return read(element, state, options);
+    if (!state.scheduledRead) {
+        state.scheduledRead = new Promise((resolve, reject) => {
+            setTimeout(() => {
+                delete state.scheduledRead;
+                read(element, state).then(resolve, reject);
+            }, 0);
+        });
+    }
+    return state.scheduledRead;
+}
+
 export async function read(element, state = element[stateKey], options, mode = "replace", requested, field) {
     if (!state || !element.isConnected || element[stateKey] !== state) return;
     if (disabled(element.getAttribute(mode === "refresh" ? "update" : "read"))) return;
@@ -492,7 +507,7 @@ function initializeBinding(element, binding) {
         binding,
         revision: 0,
         readVersion: 0,
-        read: options => read(element, state, options),
+        read: options => scheduleRead(element, state, options),
         save: () => save(element, state)
     };
     element[stateKey] = state;

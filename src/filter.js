@@ -9,10 +9,13 @@ const attributes = [
     "filter-query-key", "filter-query-value", "filter-query-options",
     "filter-search", "filter-operator", "filter-case-sensitive",
     "filter-sort-key", "filter-sort-direction", "filter-on",
-    "filter-limit", "filter-index", "filter-group", "filter-type",
+    "filter-limit", "filter-index", "filter-group-key", "filter-group-limit", "filter-type",
     "filter-value-type"
 ];
-export const selector = attributes.map(attribute => "[" + attribute + "]").join(", ");
+export const selector = [
+    "filter", "filter-key", "filter-query-key", "filter-search",
+    "filter-sort-key", "filter-group-key", "filter-limit", "filter-index", "filter-on"
+].map(attribute => "[" + attribute + "]").join(", ");
 
 function report(error) {
     console.error("[CoCreateElements filter]", error);
@@ -26,10 +29,10 @@ export class Filter {
         this.value = {};
     }
 
-    set(control, read = true) {
+    set(control) {
         this.elements.add(control);
         getState(control).targets.add(this.element);
-        if (read) this.read();
+        this.read();
     }
 
     delete(control) {
@@ -46,12 +49,8 @@ export class Filter {
     }
 
     read() {
-        clearTimeout(this.timeout);
-        this.timeout = setTimeout(() => {
-            delete this.timeout;
-            if (this.element.isConnected && this.element.filter === this)
-                Promise.resolve().then(() => this.element.read?.()).catch(report);
-        }, 0);
+        if (this.element.isConnected && this.element.filter === this)
+            this.element.read?.()?.catch(report);
     }
 }
 
@@ -69,7 +68,7 @@ function attach(element) {
         if (!targets.has(target)) target.filter?.delete(element);
     }
     for (const target of targets) {
-        if (!state.targets.has(target)) getState(target).set(element, false);
+        if (!state.targets.has(target)) getState(target).set(element);
     }
 }
 
@@ -86,6 +85,12 @@ async function resolveFilter(element) {
     // Draft: individual filter attributes and component values are next.
     const value = element.getAttribute("filter");
     return value ? mergeFilter({}, JSON.parse(value)) : {};
+}
+
+export function getFilters() {
+    for (const element of document.querySelectorAll("[filter-query]")) {
+        if (element.matches(selector)) attach(element);
+    }
 }
 
 export function getFilter(element) {
@@ -143,7 +148,6 @@ export function remove(element) {
     if (!state) return;
     detach(element);
     for (const control of state.elements) state.delete(control);
-    clearTimeout(state.timeout);
     delete element.filter;
 }
 
@@ -187,5 +191,5 @@ Observer.init([
 for (const element of document.querySelectorAll(selector))
     initialize(element).catch(report);
 
-// Attribute resolution, demand-driven discovery, pagination metadata,
+// Attribute resolution, discovery integration, pagination metadata,
 // and Awareness integration remain deferred until the draft is reviewed.
