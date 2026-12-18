@@ -27,7 +27,7 @@ function attach(element) {
     const state = getState(element);
     const targets = new Set(element.hasAttribute("filter-query")
         ? queryElements({ element, prefix: "filter-" })
-        : []);
+        : [element]);
 
     for (const target of state.targets || []) {
         if (!targets.has(target)) target.filters?.delete(element);
@@ -58,7 +58,7 @@ async function resolveFilter(element) {
 }
 
 export function getFilter(element) {
-    const filter = mergeFilter({}, element[stateKey]?.filter);
+    const filter = {};
     for (const control of element.filters || []) {
         mergeFilter(filter, control[stateKey]?.filter);
     }
@@ -76,7 +76,7 @@ export async function updateFilter(element) {
     const filter = await resolveFilter(element);
     if (element[stateKey] !== state || !element.isConnected) return;
     state.filter = filter;
-    notify(element.hasAttribute("filter-query") ? state.targets || [] : [element]);
+    notify(state.targets || []);
 }
 
 export async function initialize(element) {
@@ -87,7 +87,6 @@ export async function initialize(element) {
     const filter = await resolveFilter(element);
     if (element[stateKey] !== state || !element.isConnected) return;
     state.filter = filter;
-    if (!element.hasAttribute("filter-query")) affected.add(element);
     notify(affected);
 }
 
