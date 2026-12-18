@@ -555,18 +555,27 @@ function initializeBinding(element, binding) {
 
     if (binding.owner === element && binding.uuid) {
         state.event = "awareness." + binding.uuid;
-        state.listener = async response => {
+        state.listener = response => {
             if (element[stateKey] !== state || disabled(element.getAttribute("update"))) return;
             state.revision++;
             if (binding.filtered) return state.branchListener(response);
-            await setValue(element, response, state, "update");
-            if (binding.isForm && element[stateKey] === state) {
-                const targets = fields(element).map(field => ({ field, state: field[stateKey] }));
-                for (const target of targets) {
-                    if (element[stateKey] !== state || !element.isConnected) break;
-                    await setValue(target.field, response, target.state, "update");
+            const task = (state.pendingDelivery || Promise.resolve()).then(async () => {
+                if (element[stateKey] !== state || !element.isConnected ||
+                    disabled(element.getAttribute("update"))) return;
+                await setValue(element, response, state, "update");
+                if (binding.isForm && element[stateKey] === state) {
+                    const targets = fields(element).map(field => ({ field, state: field[stateKey] }));
+                    for (const target of targets) {
+                        if (element[stateKey] !== state || !element.isConnected) break;
+                        await setValue(target.field, response, target.state, "update");
+                    }
                 }
-            }
+            });
+            const pending = task.catch(report).finally(() => {
+                if (state.pendingDelivery === pending) delete state.pendingDelivery;
+            });
+            state.pendingDelivery = pending;
+            return task;
         };
         element.awareness = state;
         on(state.event, state.listener);
