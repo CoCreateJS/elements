@@ -22,7 +22,7 @@
  * For details, visit <https://CoCreateJS.com/licenses/> or contact us at sales@CoCreateJS.com.
  */
 import * as awareness from "./awareness.js";
-import * as dataKey from "./data-key.js";
+import * as getData from "./get-data.js";
 import * as formHandler from "./formHandler.js";
 import * as iframeHandler from "./iframeHandler.js";
 import * as hrefHandler from "./hrefHandler.js";
@@ -30,11 +30,11 @@ import events from "./events.js";
 
 const { reset } = formHandler;
 
-export { awareness, dataKey, formHandler, iframeHandler, hrefHandler, events, reset };
+export { awareness, getData, formHandler, iframeHandler, hrefHandler, events, reset };
 
 export default {
     awareness,
-    dataKey,
+    getData,
     formHandler,
     iframeHandler,
     hrefHandler,
