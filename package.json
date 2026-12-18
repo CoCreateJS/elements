@@ -53,7 +53,6 @@
     "@cocreate/element-prototype": "^3.0.2",
     "@cocreate/evaluate": "^2.0.2",
     "@cocreate/events": "^3.0.2",
-    "@cocreate/filter": "^3.0.2",
     "@cocreate/observer": "^3.0.2",
     "@cocreate/socket": "^4.1.1",
     "@cocreate/utils": "^3.1.1"

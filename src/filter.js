@@ -9,8 +9,7 @@ const attributes = [
     "filter-query-key", "filter-query-value", "filter-query-options",
     "filter-search", "filter-operator", "filter-case-sensitive",
     "filter-sort-key", "filter-sort-direction",
-    "filter-limit", "filter-group-key", "filter-group-limit", "filter-type",
-    "filter-value-type"
+    "filter-limit", "filter-group-key", "filter-group-limit"
 ];
 export const selector = [
     "filter", "filter-key", "filter-query-key", "filter-search",

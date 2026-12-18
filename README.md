@@ -83,9 +83,9 @@ Delivery uses the first applicable method: `renderData(response)`, `setData(resp
 </div>
 ```
 
-Filter owns query configuration and supplies changes through the target's `getFilter()` / `setFilter()` integration. Elements manages the current per-element collection response, including append, UUID deduplication and branch refresh, and reports pagination metadata through the existing Filter integration. Render owns template rendering; load Render separately when using its features. Render is not a direct Elements dependency. The template above illustrates the binding structure, not a standalone Render installation.
+The integrated Filter composes declarative contributions through `element.filter.get()` and maintains the pagination cursor. Filter changes reset the cursor and call the target’s `read()` method. Ordinary reads append subsequent pages; Elements owns the accumulated response. Render owns template rendering and is loaded separately.
 
-DB responses supply awareness references. Elements listens to shared Events for matching references and refreshes filtered collections through local-only reads. Removing or rebinding elements removes their obsolete local listeners. Transport-level recipient routing is outside Elements.
+DB responses supply Awareness references. Elements subscribes through shared Events and reconciles affected records using metadata-only position queries and reactive array mutations. The position contract is pending DB implementation; validation uses simulated responses. Removing or rebinding elements releases obsolete listeners.
 
 ## Independent data-key containers
 
@@ -170,7 +170,7 @@ await document.querySelector("[object]").save();
 await reset({ form: document.querySelector("form") });
 ```
 
-Methods are installed according to binding: read/save for DB bindings, getData/setData for data-key containers, and filter methods for filtered targets. Value methods come from Element Prototype. The module exports feature namespaces rather than a centralized CRUD registry.
+Methods are installed according to binding: read/save for DB bindings, getData/setData for data-key containers, and an `element.filter` controller for filter controls and targets. Value methods come from Element Prototype. The module exports feature namespaces rather than a centralized CRUD registry.
 
 ## Development and validation
 

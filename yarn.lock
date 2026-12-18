@@ -135,16 +135,6 @@
     "@cocreate/socket" "^4.1.1"
     "@cocreate/utils" "^3.1.1"
 
-"@cocreate/filter@^3.0.2":
-  version "3.0.2"
-  resolved "https://registry.yarnpkg.com/@cocreate/filter/-/filter-3.0.2.tgz#7b698cd281618af94f253adea34959adc5a321e9"
-  integrity sha512-aZhYG7d0C4VUOfHGP8aetxJ76ns7XNMMNaKNHwNxZ5G8GonMETcN85emvmxSXzZPj5z2GfsTgC5FLobKGpdiLA==
-  dependencies:
-    "@cocreate/actions" "^3.0.1"
-    "@cocreate/element-prototype" "^3.0.1"
-    "@cocreate/observer" "^3.0.1"
-    "@cocreate/utils" "^3.1.0"
-
 "@cocreate/kms@^3.0.0":
   version "3.0.0"
   resolved "https://registry.yarnpkg.com/@cocreate/kms/-/kms-3.0.0.tgz#e16493cea3bc64cbc1f101d9201f27c470fe13b5"
