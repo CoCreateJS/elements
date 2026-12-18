@@ -1,6 +1,6 @@
 // Declarative filter contributions and target associations.
 import Observer from "@cocreate/observer";
-import { queryElements } from "@cocreate/utils";
+import { queryElements, dotNotationToObject } from "@cocreate/utils";
 
 const filterKeys = ["query", "key", "search", "sort", "group", "limit", "index"];
 
@@ -44,7 +44,7 @@ export class Filter {
     get() {
         const filter = {};
         for (const control of this.elements)
-            mergeFilter(filter, control.filter?.value);
+            dotNotationToObject(structuredClone(control.filter.value), filter);
         return filter;
     }
 
@@ -76,19 +76,90 @@ function attach(element) {
     }
 }
 
-function mergeFilter(target, source = {}) {
-    // Draft: property-specific composition (nested queries, search, sort,
-    // grouping and projections) will be refined against the DB contract.
-    for (const key of filterKeys) {
-        if (source[key] !== undefined) target[key] = source[key];
-    }
-    return target;
+function hasValue(value) {
+    return value !== undefined && value !== null && value !== "" &&
+        (!Array.isArray(value) || value.length > 0);
+}
+
+function flatten(value, path, contribution) {
+    if (value && typeof value === "object" && !Array.isArray(value) &&
+        Object.keys(value).length) {
+        for (const key of Object.keys(value))
+            flatten(value[key], path + "." + key, contribution);
+    } else contribution[path] = value;
 }
 
 async function resolveFilter(element) {
-    // Draft: individual filter attributes and component values are next.
-    const value = element.getAttribute("filter");
-    return value ? mergeFilter({}, JSON.parse(value)) : {};
+    const contribution = Object.create(null);
+    const json = element.getAttribute("filter");
+    if (json) {
+        const filter = JSON.parse(json);
+        for (const key of filterKeys) {
+            if (!Object.hasOwn(filter, key)) continue;
+            if (["sort", "search", "group"].includes(key))
+                contribution[key + "[]"] = filter[key];
+            else if (key === "query" || key === "key")
+                flatten(filter[key], key, contribution);
+            else contribution[key] = filter[key];
+        }
+    }
+
+    let pendingValue;
+    const getValue = () => pendingValue ??= Promise.resolve(element.getValue());
+    const attribute = name => element.getAttribute(name);
+    const queryKey = attribute("filter-query-key");
+    if (queryKey) {
+        const value = attribute("filter-query-value") ?? await getValue();
+        if (hasValue(value)) {
+            contribution["query." + queryKey] = value;
+            const options = attribute("filter-query-options");
+            if (options && queryKey.endsWith(".$regex"))
+                contribution["query." + queryKey.replace(/\$regex$/, "$options")] = options;
+        }
+    }
+
+    const key = attribute("filter-key");
+    if (key) {
+        const value = attribute("filter-value") ?? await getValue();
+        const number = value === "true" ? 1 : value === "false" ? 0 : Number(value);
+        contribution["key." + key] = Number.isNaN(number) ? 1 : number;
+    }
+
+    const append = (key, value) => {
+        const path = key + "[]";
+        const previous = contribution[path];
+        contribution[path] = previous === undefined ? [value] : [...(Array.isArray(previous) ? previous : [previous]), value];
+    };
+
+    if (element.hasAttribute("filter-search")) {
+        const value = await getValue();
+        if (hasValue(value)) append("search", {
+            value,
+            operator: attribute("filter-operator") || "or",
+            caseSensitive: attribute("filter-case-sensitive") === "true"
+        });
+    }
+
+    const sortKey = attribute("filter-sort-key");
+    const direction = attribute("filter-sort-direction");
+    if (sortKey && direction) append("sort", { key: sortKey, direction });
+
+    const groupKey = attribute("filter-group-key");
+    if (groupKey) {
+        const limit = Number(attribute("filter-group-limit") ?? 1);
+        if (Number.isSafeInteger(limit) && limit >= 0)
+            append("group", { key: groupKey, limit });
+    }
+
+    for (const key of ["limit", "index"]) {
+        const value = attribute("filter-" + key);
+        if (value !== null && value !== "") {
+            const number = Number(value);
+            if (Number.isSafeInteger(number) && number >= 0)
+                contribution[key] = number;
+        }
+    }
+    return contribution;
 }
 
 export function getFilters() {
@@ -187,4 +258,4 @@ Observer.init([
 for (const element of document.querySelectorAll(selector))
     initialize(element).catch(report);
 
-// Attribute resolution, contribution merging and pagination metadata remain pending.
+// Pagination metadata integration remains pending.
