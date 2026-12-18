@@ -5,10 +5,10 @@ import { emit } from "@cocreate/utils";
 
 import { SocketClient as Socket } from "@cocreate/socket";
 
-const selector = "[data-key]";
+const selector = "[data-prefix]";
 
 function resolvePrefix(element, prefix) {
-    prefix ??= element.getAttribute("data-key");
+    prefix ??= element.getAttribute("data-prefix");
     if (typeof prefix === "string" && prefix.trim().startsWith("[")) {
         prefix = JSON.parse(prefix);
     }
@@ -81,7 +81,7 @@ async function dispatchData(action, dispatch) {
     const prefix = actionPrefix(action.params);
     const source = action.element.closest(selector);
     if (!source || typeof source.getData !== "function")
-        throw new Error("No data-key source for " + action.name + ".");
+        throw new Error("No data-prefix source for " + action.name + ".");
     const data = await source.getData(prefix);
     if (typeof data.execute !== "string" || !data.execute)
         throw new Error(action.name + " requires an execute property.");
@@ -113,7 +113,7 @@ Actions.init([
 ]);
 
 export function initialize(element) {
-    if (element.hasAttribute("data-key")) {
+    if (element.hasAttribute("data-prefix")) {
         if (!element.getData) element.getData = readData;
         if (!element.setData) element.setData = writeData;
     } else {
@@ -124,15 +124,15 @@ export function initialize(element) {
 
 Observer.init([
     {
-        name: "dataKeyAddedNodes",
+        name: "dataPrefixAddedNodes",
         types: ["addedNodes"],
         selector,
         callback: ({ target }) => initialize(target)
     },
     {
-        name: "dataKeyAttributes",
+        name: "dataPrefixAttributes",
         types: ["attributes"],
-        attributeFilter: ["data-key"],
+        attributeFilter: ["data-prefix"],
         callback: ({ target }) => initialize(target)
     }
 ]);
