@@ -2,7 +2,7 @@
 import Actions from "@cocreate/actions";
 import Observer from "@cocreate/observer";
 import { on, off } from "@cocreate/utils";
-import { getFilters, selector as filterSelector } from "./filter.js";
+import { getFilters, hasFilter } from "./filter.js";
 import { evaluateSync } from "@cocreate/evaluate";
 import { getAttributes, getData, getValueFromObject, queryElements } from "@cocreate/utils";
 import "@cocreate/element-prototype";
@@ -544,7 +544,7 @@ export function initialize(element) {
     if (!binding.isForm && binding.owner === element) {
         getFilters();
         binding.filtered = !!element.filter?.elements.size ||
-            (element.matches(filterSelector) && !element.hasAttribute("filter-query"));
+            (hasFilter(element) && !element.hasAttribute("filter-query"));
         if (binding.filtered && !binding.uuid) binding.data[binding.type] = [];
     }
     initializeBinding(element, binding);

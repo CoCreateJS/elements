@@ -2,17 +2,13 @@
 import Observer from "@cocreate/observer";
 import { queryElements, dotNotationToObject, getData } from "@cocreate/utils";
 
-const attributes = [
-    "filter", "filter-query", "filter-key", "filter-value",
-    "filter-query-key", "filter-query-value", "filter-query-options",
-    "filter-search", "filter-operator", "filter-case-sensitive",
-    "filter-sort-key", "filter-sort-direction",
-    "filter-limit", "filter-group-key", "filter-group-limit"
-];
-export const selector = [
-    "filter", "filter-key", "filter-query-key", "filter-search",
-    "filter-sort-key", "filter-group-key", "filter-limit"
-].map(attribute => "[" + attribute + "]").join(", ");
+export function hasFilter(element) {
+    if (element.hasAttribute("filter") || element.hasAttribute("filter-key")) return true;
+    for (const attribute of element.attributes || []) {
+        if (attribute.name.startsWith("filter.") && attribute.name.length > 7) return true;
+    }
+    return false;
+}
 
 function report(error) {
     console.error("[CoCreateElements filter]", error);
@@ -111,7 +107,7 @@ async function resolveFilter(element) {
 
 export function getFilters() {
     for (const element of document.querySelectorAll("[filter-query]")) {
-        if (element.matches(selector)) attach(element);
+        if (hasFilter(element)) attach(element);
     }
 }
 
@@ -121,13 +117,7 @@ function handleInput(event) {
 }
 
 function initializeInput(element) {
-    const requiresValue =
-        element.hasAttribute("filter-search") ||
-        element.getAttribute("filter-limit") === "" ||
-        (element.hasAttribute("filter-query-key") &&
-            !element.hasAttribute("filter-query-value")) ||
-        (element.hasAttribute("filter-key") &&
-            !element.hasAttribute("filter-value"));
+    const requiresValue = element.hasAttribute("filter-key");
 
     if (requiresValue)
         element.addEventListener("input", handleInput);
@@ -181,15 +171,20 @@ Observer.init([
     {
         name: "filterAddedNodes",
         types: ["addedNodes"],
-        selector,
-        callback: ({ target }) => initialize(target).catch(report)
+        callback: ({ target }) => {
+            if (hasFilter(target)) initialize(target).catch(report);
+        }
     },
     {
         name: "filterAttributes",
         types: ["attributes"],
-        attributeFilter: [...attributes, "value"],
         callback: ({ target, attributeName }) => {
-            if (!target.matches(selector)) {
+            if (attributeName !== "filter" && attributeName !== "filter-key" &&
+                attributeName !== "filter-value" && attributeName !== "filter-query" &&
+                attributeName !== "filter-get-data" && attributeName !== "get-data" &&
+                attributeName !== "value" && !attributeName.startsWith("filter.")) return;
+            if (attributeName === "value" && !target.filter?.initialized) return;
+            if (!hasFilter(target)) {
                 if (target.filter) detach(target);
                 return;
             }
@@ -211,6 +206,7 @@ Observer.init([
     }
 ]);
 
-for (const element of document.querySelectorAll(selector))
-    initialize(element).catch(report);
+for (const element of document.querySelectorAll("*")) {
+    if (hasFilter(element)) initialize(element).catch(report);
+}
 
