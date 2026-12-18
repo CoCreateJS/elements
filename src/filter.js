@@ -261,4 +261,3 @@ Observer.init([
 for (const element of document.querySelectorAll(selector))
     initialize(element).catch(report);
 
-// Pagination metadata integration remains pending.

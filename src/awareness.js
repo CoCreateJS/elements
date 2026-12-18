@@ -201,9 +201,9 @@ async function deliverFilteredResponse(element, state, response, behavior) {
     if (binding.uuid) await setValue(element, response, state, behavior);
     else if (typeof element.renderData === "function") {
         const templates = queryElements({ element, prefix: "render-" });
-        if (templates.every(template => typeof template.render === "function")) {
-            await Promise.all(templates.map(template => template.render(structuredClone(response))));
-        } else await element.renderData(response);
+        if (templates.some(template => typeof template.render !== "function"))
+            await element.renderData(structuredClone(response));
+        await Promise.all(templates.map(template => template.render(structuredClone(response))));
     } else await deliverData(element, response,
         resolveValue(element, response, binding, response[binding.type], true));
     if (element[stateKey] === state && element.filter?.generation === generation && element.isConnected)
@@ -272,21 +272,24 @@ async function reconcileFiltered(element, state, notification) {
     if (!deleted) {
         const response = await window.CoCreate.db.execute({
             ...binding.data,
-            filter: { ...query, index: start, limit: Math.max(1, filter.index - start), position },
+            filter: { ...query, index: start, limit: filter.index - start + 1, position },
             execute
         }, { localOnly: true });
         if (response?.success !== true || !response.filter?.position) return;
         positions = response.filter.position;
         const ids = Object.keys(positions).filter(uuid => positions[uuid] !== null);
-        if (ids.length) {
+        const loaded = new Set(previous[type].map(record => record.uuid));
+        matches = changes.filter(record => ids.includes(record.uuid) && loaded.has(record.uuid) && !query.key);
+        const readIds = ids.filter(uuid => !loaded.has(uuid) || query.key);
+        if (readIds.length) {
             const data = await window.CoCreate.db.execute({
                 ...binding.data,
-                [type]: ids.map(uuid => ({ uuid })),
+                [type]: readIds.map(uuid => ({ uuid })),
                 ...(query.key ? { filter: { key: query.key, limit: 0 } } : {}),
                 execute
             }, { localOnly: true });
             if (data?.success !== true) return;
-            matches = data[type];
+            matches.push(...data[type]);
         }
     }
     if (element[stateKey] !== state || element.filter !== filter ||
@@ -295,10 +298,21 @@ async function reconcileFiltered(element, state, notification) {
 
     const ordered = matches.sort((a, b) => positions[a.uuid] - positions[b.uuid]);
     const reconcile = records => {
-        for (let i = records.length - 1; i >= 0; i--)
-            if (Object.hasOwn(positions, records[i].uuid)) records.splice(i, 1);
-        for (const record of ordered)
-            records.splice(positions[record.uuid] - start, 0, structuredClone(record));
+        const moving = new Map();
+        for (let i = records.length - 1; i >= 0; i--) {
+            const record = records[i];
+            if (!Object.hasOwn(positions, record.uuid)) continue;
+            if (positions[record.uuid] === null) records.splice(i, 1);
+            else if (ordered.some(item => item.uuid === record.uuid)) {
+                moving.set(record.uuid, record);
+                records.splice(i, 1);
+            }
+        }
+        for (const record of ordered) {
+            const item = moving.get(record.uuid);
+            if (item) Object.assign(item, structuredClone(record));
+            records.splice(positions[record.uuid] - start, 0, item ?? structuredClone(record));
+        }
     };
     const before = previous[type].length;
     reconcile(previous[type]);
@@ -324,9 +338,7 @@ async function readFiltered(element, state, options) {
     const filter = element.filter;
     const generation = filter.generation;
     const query = filter.get();
-    if (binding.uuid) {
-        query.index = 0;
-    }
+    if (binding.uuid) query.index = 0;
     const version = ++state.readVersion;
     const response = await window.CoCreate.db.execute({
         ...binding.data,
