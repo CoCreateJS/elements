@@ -8,7 +8,7 @@
  ********************************************************************************/
 
 import { evaluateAsync } from "@cocreate/evaluate";
-import { queryElements, resolveProperty } from "@cocreate/utils";
+import { getData, queryElements, resolveProperty } from "@cocreate/utils";
 import actions from "@cocreate/actions";
 import observer from "@cocreate/observer";
 import "@cocreate/element-prototype";
@@ -93,14 +93,18 @@ export function createEngine(root = document, deps = {}) {
    if(result?.then)await result;
   }
  }
- function applyOperations(target,source,eventRoot,prefix,plan,eventSource,payload,isActive){
+ async function applyOperations(target,source,eventRoot,prefix,plan,eventSource,payload,isActive){
+  const data = await getData({elements:[source],prefix,normalize:false});
+  if (!isActive()) return;
+  const operations = Object.entries(data).map(([key,value]) => [key,value,!source.hasAttribute(prefix+"."+key) || source.getAttribute(prefix+"-key")===key]);
+  for (const op of plan.ops) if (op[0]===null) operations.push(op);
   let pending;
   const schedule=task=>{
    if(pending){pending=pending.then(task);return;}
    const result=task();
    if(result?.then)pending=result;
   };
-  for(const op of plan.ops){
+  for(const op of operations){
    const [rawKey,rawValue,ast]=op;
    schedule(() => {
     if (!isActive()) return;
