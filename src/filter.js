@@ -98,7 +98,7 @@ export function getFilter(element) {
 }
 
 function handleInput(event) {
-    if (event.skip || event.target !== event.currentTarget) return;
+    if (event.detail?.skip || event.skip || event.target !== event.currentTarget) return;
     updateFilter(event.currentTarget).catch(report);
 }
 

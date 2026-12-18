@@ -2,7 +2,7 @@
 import Actions from "@cocreate/actions";
 import Observer from "@cocreate/observer";
 import { on, off } from "@cocreate/events/core";
-import filter from "@cocreate/filter";
+import { getFilters, selector as filterSelector } from "./filter.js";
 import { evaluateSync } from "@cocreate/evaluate";
 import { getAttributes, getData, getValueFromObject, queryElements } from "@cocreate/utils";
 import "@cocreate/element-prototype";
@@ -10,9 +10,6 @@ import { attributes } from "./attributes.js";
 
 const resources = ["object", "array", "database", "storage"];
 const selector = "[key], [render-query], [data-key], " + resources.map(resource => `[${resource}]`).join(", ");
-const filterSelector = "[filter-query], [filter-key], [filter-query-key], [filter-search], [filter-sort-key], [filter-on], [filter-limit], [filter-index]";
-const filterAttributes = [...filterSelector.matchAll(/\[([^\]]+)\]/g)].map(match => match[1]);
-const filterSetupKey = Symbol("awarenessFilterSetup");
 const stateKey = Symbol("awarenessBinding");
 const scopeAttributes = ["host", "organizationId", "apiKey"];
 const optionAttributes = new Set(["broadcast", "broadcastSender", "broadcastClient", "namespace", "room", "isUpsert"]);
@@ -279,14 +276,6 @@ async function applyFilteredResponse(element, state, response, query, mode, vers
     else await deliverData(element, accumulated,
         resolveValue(element, accumulated, binding, records, true));
     if (element[stateKey] !== state || state.readVersion !== version || !element.isConnected) return;
-    // Compatibility bridge for the existing Filter runtime. The element's
-    // response is authoritative; Filter still consumes the cursor for now.
-    const cached = filter.filters?.get(element);
-    if (cached) {
-        cached.index = accumulated.filter.index;
-        if (accumulated.filter.count !== undefined) cached.count = accumulated.filter.count;
-        else delete cached.count;
-    }
     element.dispatchEvent(new CustomEvent("fetchedData", { bubbles: true, detail: accumulated }));
 }
 
@@ -324,7 +313,13 @@ export async function read(element, state = element[stateKey], options, mode = "
     if (!state || !element.isConnected || element[stateKey] !== state) return;
     if (disabled(element.getAttribute(mode === "refresh" ? "update" : "read"))) return;
     const { binding } = state;
+    if (!binding.filtered && !binding.isForm && binding.owner === element && element.filter?.elements.size) {
+        initialize(element);
+        if (element[stateKey] !== state) return element.read?.();
+    }
     if (binding.filtered) {
+        if (mode === "replace" && element.filter)
+            setFilterData(binding, element.filter.get());
         const task = readFiltered(element, state, options, mode, requested);
         state.pendingRead = task;
         try { return await task; }
@@ -441,7 +436,6 @@ function realtime(event) {
 }
 
 export function remove(element) {
-    delete element[filterSetupKey];
     const state = element[stateKey];
     if (!state) return;
     if (state.event) {
@@ -471,26 +465,12 @@ export function initialize(element) {
         ["organizationId", ...resources.slice(resources.indexOf(binding.type) + 1)]
             .some(name => previous.data[name] !== binding.data[name]))) remove(element);
 
-    if (!binding.isForm && binding.owner === element &&
-        (typeof element.getFilter === "function" || element.matches(filterSelector))) {
-        const setup = {};
-        element[filterSetupKey] = setup;
-        return (async () => {
-            await filter.init(element);
-            if (element[filterSetupKey] !== setup || !element.isConnected) return;
-            if (typeof element.getFilter === "function") {
-                const value = await element.getFilter();
-                if (element[filterSetupKey] !== setup || !element.isConnected) return;
-                binding.filtered = true;
-                setFilterData(binding, value);
-                if (!binding.uuid) binding.data[binding.type] = [];
-            }
-            delete element[filterSetupKey];
-            initializeBinding(element, binding);
-        })().catch(report);
+    if (!binding.isForm && binding.owner === element) {
+        getFilters();
+        binding.filtered = !!element.filter?.elements.size ||
+            (element.matches(filterSelector) && !element.hasAttribute("filter-query"));
+        if (binding.filtered && !binding.uuid) binding.data[binding.type] = [];
     }
-
-    delete element[filterSetupKey];
     initializeBinding(element, binding);
 }
 
@@ -612,22 +592,6 @@ function initializeBinding(element, binding) {
     element.read().catch(report);
 }
 
-// External filter controls may install getFilter on a target after the
-// target's own initialization. Reuse Filter's existing initialization and
-// query resolution rather than requiring a filter-limit on the target.
-async function initializeFilterControl(element) {
-    try {
-        await filter.init(element);
-        if (!element.isConnected) return;
-        const targets = element.hasAttribute("filter-query")
-            ? queryElements({ element, prefix: "filter-" }) : [element];
-        for (const target of targets ?? [])
-            if (target?.isConnected && !target[stateKey]?.binding.filtered) initialize(target);
-    } catch (error) {
-        report(error);
-    }
-}
-
 Observer.init([
     {
         name: "awarenessAddedNodes",
@@ -641,7 +605,7 @@ Observer.init([
         // No selector: attribute removals must also tear down subscriptions.
         attributeFilter: [...Object.keys(attributes).filter(name => !["realtime", "collaborative", "read", "update", "save"].includes(name)), "render-query", "data-key"],
         callback: ({ target }) => {
-            if (target.matches(selector) || target[stateKey] || target[filterSetupKey]) initialize(target);
+            if (target.matches(selector) || target[stateKey]) initialize(target);
             else initializeInput(target);
             if (target.matches("form"))
                 for (const field of target.querySelectorAll("[key], [render-query], [data-key]")) initialize(field);
@@ -657,18 +621,10 @@ Observer.init([
                 remove(target);
             }
         }
-    },
-    {
-        name: "awarenessFilterControls",
-        types: ["addedNodes", "attributes"],
-        selector: filterSelector,
-        attributeFilter: filterAttributes,
-        callback: ({ target }) => initializeFilterControl(target)
     }
 ]);
 
 for (const element of document.querySelectorAll(selector)) initialize(element);
-for (const element of document.querySelectorAll(filterSelector)) initializeFilterControl(element);
 
 
 Actions.init([
