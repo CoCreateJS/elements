@@ -87,6 +87,93 @@ async function main() {
         assert.equal(await page.locator("#name").inputValue(), "Unsaved sibling");
         assert.equal(await page.evaluate(() => !!document.querySelector("#late-name").awareness), false);
 
+        // Ordinary non-awaited Events emissions serialize overlapping form updates.
+        await page.evaluate(id => window.__elementsHarness.records.get("contacts").get(id).email = "frank@example.test", created.object);
+        await setContent(`<form id="sequence-form" storage="test" database="elements" array="contacts" object="${created.object}">
+          <input id="sequence-name" key="name">
+          <input id="sequence-email" key="email">
+        </form>`);
+        await page.waitForFunction(() => document.querySelector("#sequence-email").value === "frank@example.test");
+        await page.evaluate(() => {
+            const name = document.querySelector("#sequence-name");
+            const original = name.setValue.bind(name);
+            window.__sequenceGate = {};
+            window.__sequenceGate.started = new Promise(resolve => { window.__sequenceGate.start = resolve; });
+            window.__sequenceGate.release = new Promise(resolve => { window.__sequenceGate.releaseNow = resolve; });
+            name.setValue = async (value, skip) => {
+                if (value === "older") {
+                    window.__sequenceGate.start();
+                    await window.__sequenceGate.release;
+                }
+                return original(value, skip);
+            };
+            const send = (nameValue, emailValue) => window.__elementsHarness.emit(`awareness.${document.querySelector("#sequence-form").getAttribute("object")}`, {
+                execute: "db.object.update", success: true, array: "contacts",
+                object: [{ uuid: document.querySelector("#sequence-form").getAttribute("object"), name: nameValue, email: emailValue }]
+            });
+            send("older", "older@example.test");
+            return window.__sequenceGate.started.then(() => {
+                send("newer", "newer@example.test");
+            });
+        });
+        assert.equal(await page.locator("#sequence-email").inputValue(), "frank@example.test");
+        await page.evaluate(() => window.__sequenceGate.releaseNow());
+        await page.waitForFunction(() => document.querySelector("#sequence-name").value === "newer" &&
+            document.querySelector("#sequence-email").value === "newer@example.test");
+        await page.evaluate(() => {
+            const name = document.querySelector("#sequence-name");
+            const original = name.setValue.bind(name);
+            window.__awaitedGate = {};
+            window.__awaitedGate.started = new Promise(resolve => { window.__awaitedGate.start = resolve; });
+            window.__awaitedGate.release = new Promise(resolve => { window.__awaitedGate.releaseNow = resolve; });
+            name.setValue = async (value, skip) => {
+                if (value === "awaited") {
+                    window.__awaitedGate.start();
+                    await window.__awaitedGate.release;
+                }
+                return original(value, skip);
+            };
+            const id = document.querySelector("#sequence-form").getAttribute("object");
+            window.__awaitedEmissionDone = false;
+            window.__awaitedEmission = window.__elementsHarness.emit(`awareness.${id}`, {
+                await: true, execute: "db.object.update", success: true, array: "contacts",
+                object: [{ uuid: id, name: "awaited", email: "awaited@example.test" }]
+            }).then(() => { window.__awaitedEmissionDone = true; });
+            return window.__awaitedGate.started;
+        });
+        assert.equal(await page.evaluate(() => window.__awaitedEmissionDone), false);
+        await page.evaluate(() => window.__awaitedGate.releaseNow());
+        await page.evaluate(() => window.__awaitedEmission);
+        assert.equal(await page.evaluate(() => window.__awaitedEmissionDone), true);
+        assert.equal(await page.locator("#sequence-name").inputValue(), "awaited");
+        await page.evaluate(() => {
+            const name = document.querySelector("#sequence-name");
+            const original = name.setValue.bind(name);
+            name.setValue = async (value, skip) => {
+                if (value === "reject-in-events") throw new Error("expected awareness setter rejection");
+                return original(value, skip);
+            };
+            window.__eventFailure = null;
+            window.reportError = error => { window.__eventFailure = { message: error.message }; };
+            const id = document.querySelector("#sequence-form").getAttribute("object");
+            window.__elementsHarness.emit(`awareness.${id}`, {
+                execute: "db.object.update", success: true, array: "contacts",
+                object: [{ uuid: id, name: "reject-in-events", email: "rejected@example.test" }]
+            });
+        });
+        await page.waitForFunction(() => window.__eventFailure?.message === "expected awareness setter rejection");
+        const eventFailure = await page.evaluate(() => window.__eventFailure);
+        assert.equal(eventFailure.message, "expected awareness setter rejection");
+        await page.evaluate(() => {
+            const id = document.querySelector("#sequence-form").getAttribute("object");
+            window.__elementsHarness.emit(`awareness.${id}`, {
+                execute: "db.object.update", success: true, array: "contacts",
+                object: [{ uuid: id, name: "after-rejection", email: "after-rejection@example.test" }]
+            });
+        });
+        await page.waitForFunction(() => document.querySelector("#sequence-name").value === "after-rejection");
+        assert.deepEqual(errors, [], `Browser errors after awareness delivery: ${errors.join(" | ")}`);
+
         // Actual Render owns the source method; Elements delivers the DB response.
         await setContent(`<template id="contact-template" render-key="$data.object" render-as="contact">
           <article class="rendered-contact">$contact.name</article>

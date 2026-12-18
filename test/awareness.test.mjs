@@ -1173,6 +1173,177 @@ test("isolated leaf awareness contract", async t => {
         } finally { execute = previous; }
     });
 
+    await t.test("awareness deliveries stay ordered per binding and release after errors", async () => {
+        const first = new Element("input", { key: "name" });
+        const second = new Element("input", { key: "email" });
+        const ordered = new Element("form", { array: "contacts", object: "sequence-form" }, [first, second]);
+        const independent = new Element("input", { array: "contacts", object: "sequence-independent", key: "name" });
+        initialize(ordered);
+        initialize(first);
+        initialize(second);
+        initialize(independent);
+        await settle();
+        const originalSetValue = first.setValue.bind(first);
+        let release;
+        let started;
+        const began = new Promise(resolve => { started = resolve; });
+        const gate = new Promise(resolve => { release = resolve; });
+        first.setValue = async (value, skip) => {
+            if (value === "older") { started(); await gate; }
+            return originalSetValue(value, skip);
+        };
+        const response = (uuid, name, email = undefined) => ({
+            success: true, execute: "db.object.update", array: "contacts",
+            object: [{ uuid, name, ...(email === undefined ? {} : { email }) }]
+        });
+        try {
+            const older = emit("awareness.sequence-form", response("sequence-form", "older", "older@example.test"));
+            await began;
+            const newer = emit("awareness.sequence-form", response("sequence-form", "newer", "newer@example.test"));
+            await settle();
+            assert.equal(second.value, "frank@example.test", "second delivery waits behind the active form update");
+            release();
+            await Promise.all([older, newer]);
+            assert.equal(first.value, "newer");
+            assert.equal(second.value, "newer@example.test");
+            await emit("awareness.sequence-form", { success: true, execute: "db.object.update", array: "contacts",
+                object: [{ uuid: "sequence-form", name: "partial" }] });
+            assert.equal(first.value, "partial");
+            assert.equal(second.value, "newer@example.test", "partial responses preserve unrelated inherited fields");
+
+            // A blocked binding must not hold up an unrelated UUID subscription.
+            let releaseIndependent;
+            const independentGate = new Promise(resolve => { releaseIndependent = resolve; });
+            const previousIndependent = independent.setValue.bind(independent);
+            independent.setValue = async (value, skip) => {
+                if (value === "blocked") await independentGate;
+                return previousIndependent(value, skip);
+            };
+            const blocked = emit("awareness.sequence-independent", response("sequence-independent", "blocked"));
+            await settle();
+            await emit("awareness.sequence-form", response("sequence-form", "unrelated-progress", "progress@example.test"));
+            assert.equal(first.value, "unrelated-progress");
+            releaseIndependent();
+            await blocked;
+
+            // Failed updates are reported and do not poison the next queued delivery.
+            let rejectOnce = true;
+            first.setValue = async (value, skip) => {
+                if (value === "reject-me" && rejectOnce) { rejectOnce = false; throw new Error("setter rejected"); }
+                return originalSetValue(value, skip);
+            };
+            const logged = [];
+            const originalError = console.error;
+            console.error = (...args) => logged.push(args);
+            try {
+                await assert.rejects(emit("awareness.sequence-form", response("sequence-form", "reject-me", "rejected@example.test")), /setter rejected/);
+                await emit("awareness.sequence-form", response("sequence-form", "after-rejection", "after@example.test"));
+            } finally { console.error = originalError; }
+            assert.equal(first.value, "after-rejection");
+            assert.equal(second.value, "after@example.test");
+            assert.equal(logged.length, 1);
+            assert.equal(ordered.awareness.pendingDelivery, undefined);
+        } finally {
+            release();
+            first.setValue = originalSetValue;
+            remove(first); remove(second); remove(ordered); remove(independent);
+        }
+    });
+
+    await t.test("standalone deliveries serialize without blocking independent resources", async () => {
+        const field = new Element("input", { array: "contacts", object: "sequence-standalone", key: "name" });
+        const other = new Element("input", { array: "contacts", object: "sequence-other", key: "name" });
+        initialize(field); initialize(other); await settle();
+        const original = field.setValue.bind(field);
+        const entered = [];
+        let start, release, startSecond, releaseSecond;
+        const started = new Promise(resolve => { start = resolve; });
+        const gate = new Promise(resolve => { release = resolve; });
+        const secondStarted = new Promise(resolve => { startSecond = resolve; });
+        const secondGate = new Promise(resolve => { releaseSecond = resolve; });
+        field.setValue = async (value, skip) => {
+            if (value === "first") { entered.push(value); start(); await gate; }
+            else if (value === "second") { entered.push(value); startSecond(); await secondGate; }
+            else entered.push(value);
+            return original(value, skip);
+        };
+        const response = (uuid, value) => ({ success: true, execute: "db.object.update", array: "contacts", object: [{ uuid, name: value }] });
+        try {
+            const first = emit("awareness.sequence-standalone", response("sequence-standalone", "first"));
+            await started;
+            const second = emit("awareness.sequence-standalone", response("sequence-standalone", "second"));
+            await emit("awareness.sequence-other", response("sequence-other", "independent"));
+            assert.equal(other.value, "independent");
+            assert.deepEqual(entered, ["first"]);
+            const latestPending = field.awareness.pendingDelivery;
+            release();
+            await secondStarted;
+            assert.equal(field.awareness.pendingDelivery, latestPending, "the earlier completion must not clear the newer pending pointer");
+            releaseSecond();
+            await Promise.all([first, second]);
+            assert.deepEqual(entered, ["first", "second"]);
+            assert.equal(field.value, "second");
+            assert.equal(field.awareness.pendingDelivery, undefined);
+        } finally { release(); releaseSecond(); remove(field); remove(other); }
+    });
+
+    await t.test("rebinding and disconnection skip obsolete queued deliveries", async () => {
+        const first = new Element("input", { key: "name" });
+        const second = new Element("input", { key: "email" });
+        const owner = new Element("form", { array: "contacts", object: "lifecycle-old" }, [first, second]);
+        initialize(owner); initialize(first); initialize(second); await settle();
+        const original = first.setValue.bind(first);
+        let start, release;
+        const started = new Promise(resolve => { start = resolve; });
+        const gate = new Promise(resolve => { release = resolve; });
+        first.setValue = async (value, skip) => {
+            if (value === "active-old") { start(); await gate; }
+            return original(value, skip);
+        };
+        const response = (uuid, name, email) => ({ success: true, execute: "db.object.update", array: "contacts", object: [{ uuid, name, email }] });
+        try {
+            const active = emit("awareness.lifecycle-old", response("lifecycle-old", "active-old", "obsolete-active@example.test"));
+            await started;
+            const obsolete = emit("awareness.lifecycle-old", response("lifecycle-old", "obsolete-queued", "obsolete-queued@example.test"));
+            owner.attributes.object = "lifecycle-new";
+            mutate("awarenessAttributes", owner);
+            await settle();
+            assert.equal(listeners.has("awareness.lifecycle-old"), false);
+            assert.equal(listeners.get("awareness.lifecycle-new")?.size, 1);
+            release();
+            await Promise.all([active, obsolete]);
+            assert.equal(first.value, "active-old", "an active setter may finish naturally");
+            assert.equal(second.value, "frank@example.test", "the active old response stops before remaining fields");
+            assert.equal(owner.awareness.pendingDelivery, undefined);
+            await emit("awareness.lifecycle-new", response("lifecycle-new", "new-binding", "new-binding@example.test"));
+            assert.equal(first.value, "new-binding");
+            assert.equal(second.value, "new-binding@example.test");
+
+            const disconnected = new Element("input", { array: "contacts", object: "lifecycle-disconnected", key: "name" });
+            initialize(disconnected); await settle();
+            let disconnectStart, disconnectRelease;
+            const disconnectStarted = new Promise(resolve => { disconnectStart = resolve; });
+            const disconnectGate = new Promise(resolve => { disconnectRelease = resolve; });
+            let assignments = 0;
+            const setValue = disconnected.setValue.bind(disconnected);
+            disconnected.setValue = async (value, skip) => {
+                assignments++;
+                if (value === "hold") { disconnectStart(); await disconnectGate; }
+                return setValue(value, skip);
+            };
+            const current = emit("awareness.lifecycle-disconnected", response("lifecycle-disconnected", "hold"));
+            await disconnectStarted;
+            const pending = emit("awareness.lifecycle-disconnected", response("lifecycle-disconnected", "must-not-run"));
+            disconnected.isConnected = false;
+            remove(disconnected);
+            disconnectRelease();
+            await Promise.all([current, pending]);
+            assert.equal(assignments, 1);
+            assert.equal(listeners.has("awareness.lifecycle-disconnected"), false);
+            remove(disconnected);
+        } finally { release(); remove(first); remove(second); remove(owner); }
+    });
+
     await t.test("attribute removal and DB disable clean up", async () => {
         delete standalone.attributes.key;
         mutate("awarenessAttributes", standalone);
