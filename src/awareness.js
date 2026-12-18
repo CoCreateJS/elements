@@ -373,7 +373,7 @@ export async function read(element, state = element[stateKey], options, field) {
     const { binding } = state;
     if (!binding.filtered && !binding.isForm && binding.owner === element && element.filter?.elements.size) {
         initialize(element);
-        if (element[stateKey] !== state) return element.read?.();
+        if (element[stateKey] !== state) return;
     }
     if (binding.filtered) {
         if (!element.filter) return;
@@ -540,7 +540,7 @@ export function initialize(element) {
 }
 
 function initializeBinding(element, binding) {
-    if (!binding.isForm && !binding.key && !binding.filtered &&
+    if (binding.owner !== element && !binding.key &&
         !element.matches("[render-query], [data-key]")) {
         remove(element);
         return;
