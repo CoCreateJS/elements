@@ -87,35 +87,46 @@ The integrated Filter composes declarative contributions through `element.filter
 
 DB responses supply Awareness references. Elements subscribes through shared Events and reconciles affected records using metadata-only position queries and reactive array mutations. The position contract is pending DB implementation; validation uses simulated responses. Removing or rebinding elements releases obsolete listeners.
 
-## Independent data-key containers
+## Independent data-prefix containers
 
 Data collection does not require a database resource.
 
 ```html
-<form data-key='["stripe","ai"]'>
+<form data-prefix='["stripe","ai"]'>
     <input stripe-key="$data.execute" value="stripe.charge">
     <input stripe-key="amount" value="42">
     <input ai-key="prompt" value="hello">
     <button type="button" actions="send(stripe)" send-query="#result">Send</button>
 </form>
-<div id="result" data-key="stripe">
+<div id="result" data-prefix="stripe">
     <input stripe-key="amount">
 </div>
 ```
 
-An empty `data-key` uses ordinary `key` attributes. A named namespace uses `name-key`; a JSON array selects multiple namespaces. Named values are nested under their namespace, except `$data.` paths which address the outer payload. Nested containers own their fields, and template fields are excluded. Global and namespace-specific get-data/set-data="false" flags control direction.
+An empty `data-prefix` uses ordinary `key` attributes. A named namespace uses `name-key`; a JSON array selects multiple namespaces. Named values are nested under their namespace, except `$data.` paths which address the outer payload. Nested containers own their fields, and template fields are excluded. Global and namespace-specific get-data/set-data="false" flags control direction.
 
 ```js
-const form = document.querySelector("[data-key]");
+const form = document.querySelector("[data-prefix]");
 const data = await form.getData("stripe");
 await form.setData({ stripe: { amount: 99 } }, "stripe");
 ```
+
+A namespace also supports complete JSON and dotted attribute declarations, for example:
+
+```html
+<div data-prefix="state">
+    <div state='{"enabled":true}' state.user.role="admin"></div>
+    <input state-key="user.name" value="Frankie">
+</div>
+```
+
+Collection precedence is JSON, dotted attributes, then explicit keys. JSON preserves types; dotted attributes are strings. Writing remains explicit-key based.
 
 Whole-object assignment uses `{}`. Conflicting collected paths are rejected, and unsafe prototype paths are excluded.
 
 ### Send and emit
 
-Both actions collect the nearest data-key container, require an execute string, generate a correlation UUID when absent, await a response with the matching UUID, and apply successful responses to the source and selected destinations before continuing the action chain.
+Both actions collect the nearest data-prefix container, require an execute string, generate a correlation UUID when absent, await a response with the matching UUID, and apply successful responses to the source and selected destinations before continuing the action chain.
 
 - `send(stripe)` uses Socket.
 - `emit(stripe)` uses shared Events with await enabled.
@@ -128,7 +139,7 @@ Both actions collect the nearest data-key container, require an execute string, 
 | save | Save the form or targets selected by save-query |
 | delete | Explicit object deletion using delete-query or the action element itself |
 | reset | Clear form fields without changing resource identity |
-| send, emit | Dispatch independent data-key payloads |
+| send, emit | Dispatch independent data-prefix payloads |
 | disableHref, enableHref | Control navigation in selected documents |
 
 Delete targets must explicitly declare an array and a nonempty existing object UUID. All targets are validated before dispatch. Compatible request scopes are grouped and duplicate UUIDs removed.
@@ -163,14 +174,14 @@ Navigation is delegated for dynamically inserted href elements. Actions can defe
 ## JavaScript API
 
 ```js
-import { awareness, dataKey, formHandler, iframeHandler, hrefHandler, reset } from "@cocreate/elements";
+import { awareness, getData, formHandler, iframeHandler, hrefHandler, reset } from "@cocreate/elements";
 
 await document.querySelector("[object]").read();
 await document.querySelector("[object]").save();
 await reset({ form: document.querySelector("form") });
 ```
 
-Methods are installed according to binding: read/save for DB bindings, getData/setData for data-key containers, and an `element.filter` controller for filter controls and targets. Value methods come from Element Prototype. The module exports feature namespaces rather than a centralized CRUD registry.
+Methods are installed according to binding: read/save for DB bindings, getData/setData for data-prefix containers, and an `element.filter` controller for filter controls and targets. Value methods come from Element Prototype. The module exports feature namespaces rather than a centralized CRUD registry.
 
 ## Development and validation
 

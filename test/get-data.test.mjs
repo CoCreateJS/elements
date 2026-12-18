@@ -17,7 +17,7 @@ async function setup(options = {}) {
         '@cocreate/actions': { default: { init: configs => actions.push(...configs) } },
         '@cocreate/socket': { SocketClient: { send: options.send ?? (async () => {}) } }
     };
-    const module = new vm.SourceTextModule(await readFile(new URL('../src/data-key.js', import.meta.url), 'utf8'), { context });
+    const module = new vm.SourceTextModule(await readFile(new URL('../src/get-data.js', import.meta.url), 'utf8'), { context });
     await module.link(name => new vm.SyntheticModule(Object.keys(dependencies[name]), function () {
         for (const [key, value] of Object.entries(dependencies[name])) this.setExport(key, value);
     }, { context }));
@@ -26,22 +26,23 @@ async function setup(options = {}) {
 }
 
 function fixture(prefix = '') {
-    const attributes = { 'data-key': prefix };
+    const attributes = { 'data-prefix': prefix };
     const form = {
         elements: [],
         getAttribute: name => attributes[name] ?? null,
         hasAttribute: name => Object.hasOwn(attributes, name),
         querySelectorAll: () => form.elements,
-        closest: selector => selector === '[data-key]' && Object.hasOwn(attributes, 'data-key') ? form : null
+        closest: selector => selector === '[data-prefix]' && Object.hasOwn(attributes, 'data-prefix') ? form : null
     };
     function field(key, value, extra = {}, owner = form) {
         const attrs = { ...(key === null ? {} : { key }), ...extra };
         const node = {
             tagName: 'INPUT',
+            attributes: Object.entries(attrs).map(([name, value]) => ({ name, value })),
             form: owner,
             getAttribute: name => attrs[name] ?? null,
             hasAttribute: name => Object.hasOwn(attrs, name),
-            closest: selector => selector === '[data-key]' ? owner : null,
+            closest: selector => selector === '[data-prefix]' ? owner : null,
             getValueOptions: undefined,
             getValue: async options => { node.getValueOptions = options; return value; },
             setValue: async (next, options) => {
@@ -57,7 +58,7 @@ function fixture(prefix = '') {
     return { form, field, attributes };
 }
 
-test('data-key collects independent field keys without resource attributes', async () => {
+test('data-prefix collects independent field keys without resource attributes', async () => {
     const initialize = await setup();
     const { form, field } = fixture();
     field('name', 'Acme');
@@ -68,7 +69,7 @@ test('data-key collects independent field keys without resource attributes', asy
     assert.equal(form.elements[0].getValueOptions, undefined);
 });
 
-test('data-key assigns nested values and respects set-data=false', async () => {
+test('data-prefix assigns nested values and respects set-data=false', async () => {
     const initialize = await setup();
     const { form, field } = fixture();
     const name = field('contact.name', '');
@@ -79,7 +80,7 @@ test('data-key assigns nested values and respects set-data=false', async () => {
     assert.equal(excluded.value, 'original');
 });
 
-test('data-key excludes fields with get-data=false and fields owned by another container', async () => {
+test('data-prefix excludes fields with get-data=false and fields owned by another container', async () => {
     const initialize = await setup();
     const { form, field } = fixture();
     field('name', 'Acme');
@@ -89,7 +90,7 @@ test('data-key excludes fields with get-data=false and fields owned by another c
     assert.deepEqual(await form.getData(), { name: 'Acme' });
 });
 
-test('data-key removes only its own methods when the attribute is removed', async () => {
+test('data-prefix removes only its own methods when the attribute is removed', async () => {
     const initialize = await setup();
     const { form, attributes } = fixture();
     initialize(form);
@@ -98,7 +99,7 @@ test('data-key removes only its own methods when the attribute is removed', asyn
     assert.equal(form.getData, read);
     const custom = () => {};
     form.setData = custom;
-    delete attributes['data-key'];
+    delete attributes['data-prefix'];
     initialize(form);
     assert.equal(form.getData, undefined);
     assert.equal(form.setData, custom);
@@ -135,8 +136,8 @@ test('dynamic namespaces reuse owned methods and resolve current fields', async 
     initialize(form);
     const read = form.getData, write = form.setData;
     const change = value => {
-        attributes['data-key'] = value;
-        initialize.observers.find(observer => observer.name === 'dataKeyAttributes').callback({ target: form });
+        attributes['data-prefix'] = value;
+        initialize.observers.find(observer => observer.name === 'dataPrefixAttributes').callback({ target: form });
         assert.equal(form.getData, read);
         assert.equal(form.setData, write);
         assert.equal(form.save, save);
@@ -155,13 +156,13 @@ test('dynamic namespaces reuse owned methods and resolve current fields', async 
     assert.deepEqual(JSON.parse(JSON.stringify(await form.getData())), { name: 'Acme' });
     await form.setData({ name: 'New' });
     assert.equal(plain.value, 'New');
-    delete attributes['data-key'];
-    initialize.observers.find(observer => observer.name === 'dataKeyAttributes').callback({ target: form });
+    delete attributes['data-prefix'];
+    initialize.observers.find(observer => observer.name === 'dataPrefixAttributes').callback({ target: form });
     assert.equal(form.getData, undefined);
     assert.equal(form.setData, undefined);
     assert.equal(form.save, save);
-    attributes['data-key'] = 'stripe';
-    initialize.observers.find(observer => observer.name === 'dataKeyAddedNodes').callback({ target: form });
+    attributes['data-prefix'] = 'stripe';
+    initialize.observers.find(observer => observer.name === 'dataPrefixAddedNodes').callback({ target: form });
     assert.equal(form.getData, read);
     assert.equal(form.setData, write);
     assert.deepEqual(JSON.parse(JSON.stringify(await form.getData())), { stripe: { amount: 42 } });
@@ -223,4 +224,18 @@ test('send rejects unmatched UUIDs without applying data or continuing', async (
     await assert.rejects(initialize.actions.find(entry => entry.name === 'send').callback({
         name: 'send', element: form, continue() { assert.fail('unexpected continuation'); }
     }), /Response UUID did not match/);
+});
+
+test('data-prefix collects all declaration formats and isolates nested scopes', async () => {
+    const initialize = await setup();
+    const { form, field } = fixture('state');
+    field(null, undefined, { state: '{"enabled":true,"user":{"name":"old"}}' });
+    field(null, undefined, { 'state.user.role': 'admin', 'state.user.name': 'middle' });
+    field(null, 'Frankie', { 'state-key': 'user.name' });
+    field(null, undefined, { 'state.hidden': 'yes' }, {});
+    field(null, undefined, { 'state.excluded': 'yes', 'state-get-data': 'false' });
+    initialize(form);
+    assert.deepEqual(JSON.parse(JSON.stringify(await form.getData())), {
+        state: { enabled: true, user: { name: 'Frankie', role: 'admin' } }
+    });
 });

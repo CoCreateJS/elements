@@ -297,8 +297,8 @@ async function main() {
         await page.locator("#outside").click();
         assert.equal(await page.evaluate(() => document.clickedElement?.id), "outside");
 
-        // Independent data-key namespaces work without a DB binding.
-        await setContent(`<form id="data" data-key="stripe"><input stripe-key="$data.execute" value="stripe.charge"><input stripe-key="amount" value="42"></form>`);
+        // Independent data-prefix namespaces work without a DB binding.
+        await setContent(`<form id="data" data-prefix="stripe"><input stripe-key="$data.execute" value="stripe.charge"><input stripe-key="amount" value="42"></form>`);
         await page.waitForFunction(() => typeof document.querySelector("#data").getData === "function");
         const data = await page.evaluate(() => document.querySelector("#data").getData());
         assert.equal(data.execute, "stripe.charge");
