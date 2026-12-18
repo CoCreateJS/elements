@@ -1,7 +1,6 @@
-import { getData, dotNotationToObject, getValueFromObject, uuid, queryElements } from "@cocreate/utils";
+import { getData, dotNotationToObject, getValueFromObject, uuid, queryElements, emit } from "@cocreate/utils";
 import Observer from "@cocreate/observer";
 import Actions from "@cocreate/actions";
-import { emit } from "@cocreate/utils";
 
 import { SocketClient as Socket } from "@cocreate/socket";
 
@@ -20,9 +19,15 @@ function fields(element, prefix, operation) {
     const query = operation === "get" && prefix ? "*" : "[" + attribute + "]";
     const targets = new Set([element, ...Array.from(element.elements || []),
         ...element.querySelectorAll(query)]);
-    return [...targets].filter(field =>
-        field.getAttribute(operation + "-data") !== "false" &&
-        (field.closest(selector) === element || field.form === element));
+    return [...targets].filter(field => {
+        const owner = field.closest(selector);
+        return field.getAttribute(operation + "-data") !== "false" &&
+            (owner ? owner === element : field.form === element);
+    });
+}
+
+function safePath(path) {
+    return !!path && !path.split(/[.\\[\\]]/).some(part => ["__proto__", "constructor", "prototype"].includes(part));
 }
 
 function pathFor(name, key) {
@@ -37,7 +42,7 @@ async function readData(prefix) {
             prefix: name, normalize: false });
         for (const [key, field] of Object.entries(value)) {
             const path = pathFor(name, key);
-            if (!path || path.split(/[.\\[\\]]/).some(part => ["__proto__", "constructor", "prototype"].includes(part))) continue;
+            if (!safePath(path)) continue;
             if (Object.hasOwn(flat, path) && !Object.is(flat[path], field))
                 throw new Error("Conflicting data key: " + path);
             flat[path] = field;
@@ -56,7 +61,7 @@ async function writeData(data, prefix) {
             if (!key || typeof field.setValue !== "function" || field.closest("[template]") ||
                 field.getAttribute(name ? name + "-set-data" : "set-data") === "false") continue;
             const path = pathFor(name, key);
-            if (path.split(/[.\\[\\]]/).some(part => ["__proto__", "constructor", "prototype"].includes(part))) continue;
+            if (!safePath(path)) continue;
             const value = key === "{}" ? (name ? data[name] : data) : getValueFromObject(data, path);
             if (value !== undefined) await field.setValue(value, { dataKey: name || undefined });
         }

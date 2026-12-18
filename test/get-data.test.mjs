@@ -239,3 +239,16 @@ test('data-prefix collects all declaration formats and isolates nested scopes', 
         state: { enabled: true, user: { name: 'Frankie', role: 'admin' } }
     });
 });
+
+test('nested data-prefix ownership takes precedence over HTML form ownership', async () => {
+    const initialize = await setup();
+    const { form, field } = fixture('state');
+    const nested = {};
+    field(null, 'outer', { 'state-key': 'name' });
+    const inner = field(null, 'inner', { 'state-key': 'name' }, nested);
+    inner.form = form;
+    initialize(form);
+    assert.deepEqual(JSON.parse(JSON.stringify(await form.getData())), { state: { name: 'outer' } });
+    await form.setData({ state: { name: 'updated' } });
+    assert.equal(inner.value, 'inner');
+});
