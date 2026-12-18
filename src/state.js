@@ -17,6 +17,8 @@ export function createState({ root = document, window: win = root.defaultView,
     const controller = new AbortController();
     const options = { signal: controller.signal };
     const listeners = new WeakSet();
+    const originals = new WeakMap();
+    let observer, initialized = false;
     const readers = () => root.querySelectorAll("[state-id], [id]");
     const keys = element => ids(element.getAttribute("state-id") || element.id).filter(safe);
     const snapshot = () => ({
@@ -33,17 +35,36 @@ export function createState({ root = document, window: win = root.defaultView,
     }
     async function restore(elements = readers(), changed) {
         const state = read(storage);
-        for (const element of elements)
-            for (const key of keys(element))
-                if ((!changed || changed.has(key)) && Object.hasOwn(state, key))
-                    await apply({ elements: [element], data: state[key] });
+        for (const element of elements) {
+            const names = keys(element);
+            if (changed && !names.some(key => changed.has(key))) continue;
+            const data = Object.assign(Object.create(null), ...names.filter(key => Object.hasOwn(state, key)).map(key => state[key]));
+            let previous = originals.get(element);
+            if (!previous) originals.set(element, previous = new Map());
+            for (const [key, value] of previous) {
+                if (Object.hasOwn(data, key)) continue;
+                if (value === null) element.removeAttribute?.(key);
+                else await apply({ elements: [element], data: { [key]: value } });
+                previous.delete(key);
+            }
+            for (const key of Object.keys(data)) {
+                // Ordinary attributes can be restored to their original presence/value.
+                // Property and method operations require a separate reversal contract.
+                if (!key.startsWith("$") && !previous.has(key) && element.getAttribute)
+                    previous.set(key, element.getAttribute(key));
+            }
+            if (Object.keys(data).length) await apply({ elements: [element], data });
+        }
     }
     async function write(updates, { title = root.title, replace = false } = {}) {
         const state = read(storage);
         const changed = new Set();
         for (const [key, data] of Object.entries(updates)) {
             if (!safe(key) || !data || typeof data !== "object" || Array.isArray(data)) continue;
-            state[key] = replace ? { ...data } : { ...state[key], ...data };
+            const { $unset, ...values } = data;
+            state[key] = replace ? { ...values } : { ...state[key], ...values };
+            for (const field of Array.isArray($unset) ? $unset : ids($unset))
+                if (typeof field === "string" && safe(field)) delete state[key][field];
             changed.add(key);
         }
         if (!changed.size) return;
@@ -92,7 +113,14 @@ export function createState({ root = document, window: win = root.defaultView,
         for (const event of ids(source.getAttribute("state-on") || "click"))
             source.addEventListener(event, () => activate(source).catch(console.error), options);
     }
+    function discover(source) {
+        if (source.hasAttribute?.("state") || source.hasAttribute?.("state-key") ||
+            Array.from(source.attributes || []).some(attribute => attribute.name.startsWith("state.")))
+            listen(source);
+    }
     async function init() {
+        if (initialized) return;
+        initialized = true;
         if (!history.state?.sessionState) history.replaceState({ ...history.state, ...snapshot() }, "", win.location.href);
         win.addEventListener("popstate", pop, options);
         const syncVisible = () => {
@@ -103,13 +131,23 @@ export function createState({ root = document, window: win = root.defaultView,
         root.addEventListener?.("visibilitychange", syncVisible, options);
         win.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", sync, options);
         win.navigator.serviceWorker?.addEventListener("controllerchange", () => { void sync(); }, options);
-        for (const source of root.querySelectorAll("*")) {
-            if (source.hasAttribute?.("state") || source.hasAttribute?.("state-key") ||
-                Array.from(source.attributes || []).some(attribute => attribute.name.startsWith("state.")))
-                listen(source);
+        for (const source of root.querySelectorAll("*")) discover(source);
+        if (win.MutationObserver && root.documentElement) {
+            observer = new win.MutationObserver(records => {
+                const added = new Set();
+                for (const record of records)
+                    for (const node of record.addedNodes) {
+                        if (node.nodeType !== 1 || !node.isConnected) continue;
+                        added.add(node);
+                        for (const child of node.querySelectorAll("*")) added.add(child);
+                    }
+                for (const element of added) discover(element);
+                if (added.size) restore(added).catch(console.error);
+            });
+            observer.observe(root.documentElement, { childList: true, subtree: true });
         }
         await restore();
         syncVisible();
     }
-    return { init, listen, activate, write, restore, sync, dispose: () => controller.abort() };
+    return { init, listen, activate, write, restore, sync, dispose: () => { observer?.disconnect(); controller.abort(); } };
 }
