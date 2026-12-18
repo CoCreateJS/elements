@@ -45,7 +45,7 @@
   },
   "homepage": "https://CoCreateJS.com/docs/elements",
   "funding": {
-    "type": "GitHub Sponsors \u2764",
+    "type": "GitHub Sponsors ❤",
     "url": "https://github.com/sponsors/CoCreateJS"
   },
   "main": "./src/index.js",
@@ -54,11 +54,11 @@
     "@cocreate/element-prototype": "^3.0.2",
     "@cocreate/evaluate": "^2.0.2",
     "@cocreate/observer": "^3.0.2",
-    "@cocreate/socket": "^4.1.1",
-    "@cocreate/utils": "^3.1.1"
+    "@cocreate/socket": "^4.1.2",
+    "@cocreate/utils": "^3.2.0"
   },
   "devDependencies": {
-    "@cocreate/db": "2.1.2",
+    "@cocreate/db": "^2.1.2",
     "@cocreate/render": "^3.1.1",
     "@cocreate/webpack": "^3.0.2",
     "playwright": "1.66.0"
