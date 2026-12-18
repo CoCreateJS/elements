@@ -9,9 +9,8 @@ const actions = [];
 const listeners = new Map();
 globalThis.awarenessTest = { observers, listeners, actions, attributeReads: 0 };
 // Exercise the real Utils getData implementation while isolating the other
-// browser dependencies. The override supports testing sibling dev checkouts.
-const getDataUrl = process.env.COCREATE_GET_DATA_URL ??
-    new URL("./modules/dom/getData.js", import.meta.resolve("@cocreate/utils/browser")).href;
+// browser dependencies.
+const getDataUrl = new URL("./modules/dom/getData.js", import.meta.resolve("@cocreate/utils/browser")).href;
 const utilsRoot = import.meta.resolve("@cocreate/utils/browser").replace(/browser\.js$/, "");
 const queryElementsUrl = new URL("./modules/dom/queryElements.js", utilsRoot).href;
 const dotNotationUrl = new URL("./modules/object/dotNotationToObject.js", utilsRoot).href;
@@ -93,11 +92,6 @@ class Element {
         for (let element = this; element; element = element.parent)
             if (element.matches(selector)) return element;
         return null;
-    }
-    querySelectorAll(selector) {
-        return this.children.flatMap(child => [
-            ...(child.matches(selector) ? [child] : []), ...child.querySelectorAll(selector)
-        ]);
     }
     querySelector(selector) { return this.querySelectorAll(selector)[0] ?? null; }
     querySelectorAll(selector) {
