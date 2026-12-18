@@ -27,6 +27,9 @@ export class Filter {
         this.elements = new Set();
         this.targets = new Set();
         this.value = {};
+        this.index = 0;
+        this.count = undefined;
+        this.generation = 0;
     }
 
     set(control) {
@@ -45,14 +48,14 @@ export class Filter {
         const filter = {};
         for (const control of this.elements)
             dotNotationToObject(structuredClone(control.filter.value), filter);
+        filter.index = this.index;
         return filter;
     }
 
-    more() {
-        return this.element.setFilter?.({ ...this.get(), loadMore: true });
-    }
-
     read() {
+        this.index = 0;
+        this.count = undefined;
+        this.generation++;
         if (this.element.isConnected && this.element.filter === this)
             this.element.read?.()?.catch(report);
     }

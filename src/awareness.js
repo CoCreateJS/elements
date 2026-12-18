@@ -159,15 +159,6 @@ async function setValue(element, response, state, behavior = "read") {
     await deliverData(element, response, value);
 }
 
-function validFilter(value) {
-    return value && typeof value === "object" && !Array.isArray(value) && value.isFilter !== false;
-}
-
-function setFilterData(binding, value) {
-    if (validFilter(value)) binding.data.filter = { ...value };
-    else delete binding.data.filter;
-}
-
 function subscribeBranches(element, state, response, append) {
     const { binding } = state;
     if (binding.uuid || !Array.isArray(response.awareness)) return;
@@ -196,11 +187,6 @@ function pageStart(query) {
     return query.startingIndex ?? query.index ?? 0;
 }
 
-function filterCriteria(query) {
-    const { index, startingIndex, limit, count, loadMore, overwrite, ...criteria } = query;
-    return JSON.stringify(criteria);
-}
-
 function setResponse(element, state, response) {
     // Native elements (e.g. <object>) may already have a data property.
     // The response always remains accessible through element.awareness.response.
@@ -213,26 +199,12 @@ function setResponse(element, state, response) {
     }
 }
 
-function pageQuery(state, mode, requested) {
-    const base = state.binding.data.filter;
-    const current = state.response;
-    if (!current || mode === "replace") return { ...base };
-    const { loadMore, overwrite, ...query } = base;
-    if (mode === "append") {
-        const index = current.filter.index;
-        return { ...query, ...(requested?.limit !== undefined ? { limit: requested.limit } : {}),
-            index, startingIndex: index };
-    }
-    const start = current.filter.startingIndex;
-    return { ...query, index: start, startingIndex: start, limit: state.windowLimit };
-}
-
-async function applyFilteredResponse(element, state, response, query, mode, version) {
+async function applyFilteredResponse(element, state, response, query, mode, version, generation) {
     const behavior = mode === "refresh" ? "update" : "read";
     const { binding } = state;
     const type = binding.type;
     if (response?.success !== true || !Array.isArray(response[type])) return;
-    const append = mode === "append" && !!state.response;
+    const append = mode !== "refresh" && query.index > 0 && state.responseGeneration === generation && !!state.response;
     subscribeBranches(element, state, response, append);
 
     if (disabled(element.getAttribute(behavior))) return;
@@ -253,12 +225,7 @@ async function applyFilteredResponse(element, state, response, query, mode, vers
             return true;
         })];
     }
-    const requestedLimit = query.limit ?? 50;
-    if (mode === "replace" || !previous)
-        state.windowLimit = requestedLimit === 0 ? 0 : Math.max(requestedLimit, records.length);
-    else if (state.windowLimit !== 0)
-        state.windowLimit = requestedLimit === 0 ? 0 : Math.max(state.windowLimit, records.length);
-    const { loadMore, overwrite, ...metadata } = { ...query, ...page };
+    const metadata = { ...query, ...page };
     const accumulated = {
         ...response,
         [type]: records,
@@ -268,9 +235,12 @@ async function applyFilteredResponse(element, state, response, query, mode, vers
             ...metadata,
             startingIndex: append ? previous.filter.startingIndex : start,
             index: end,
-            limit: state.windowLimit
+            limit: query.limit ?? 50
         }
     };
+    element.filter.index = end;
+    element.filter.count = page.count;
+    state.responseGeneration = generation;
     setResponse(element, state, accumulated);
     if (binding.uuid) await setValue(element, accumulated, state, behavior);
     else await deliverData(element, accumulated,
@@ -279,18 +249,27 @@ async function applyFilteredResponse(element, state, response, query, mode, vers
     element.dispatchEvent(new CustomEvent("fetchedData", { bubbles: true, detail: accumulated }));
 }
 
-async function readFiltered(element, state, options, mode, requested) {
+async function readFiltered(element, state, options, mode) {
     const { binding } = state;
-    if (!validFilter(binding.data.filter)) return;
+    const filter = element.filter;
+    const generation = filter.generation;
+    const query = filter.get();
+    if (mode === "refresh") {
+        if (!state.response || state.responseGeneration !== generation) return;
+        query.index = state.response.filter.startingIndex ?? 0;
+        query.limit = query.limit === 0 ? 0 : Math.max(query.limit ?? 50, filter.index - query.index);
+    } else if (state.responseGeneration === generation && state.response &&
+        (binding.uuid || query.limit === 0 ||
+            (filter.count !== undefined && filter.index >= filter.count))) return;
     const version = ++state.readVersion;
-    const query = pageQuery(state, mode, requested);
     const response = await window.CoCreate.db.execute({
         ...binding.data,
         filter: query,
         execute: `db.${binding.type}.read`
     }, options);
-    if (element[stateKey] === state && state.readVersion === version && element.isConnected)
-        await applyFilteredResponse(element, state, response, query, mode, version);
+    if (element[stateKey] === state && state.readVersion === version &&
+        element.filter === filter && filter.generation === generation && element.isConnected)
+        await applyFilteredResponse(element, state, response, query, mode, version, generation);
     return response;
 }
 
@@ -309,7 +288,7 @@ function scheduleRead(element, state, options) {
     return state.scheduledRead;
 }
 
-export async function read(element, state = element[stateKey], options, mode = "replace", requested, field) {
+export async function read(element, state = element[stateKey], options, mode = "read", field) {
     if (!state || !element.isConnected || element[stateKey] !== state) return;
     if (disabled(element.getAttribute(mode === "refresh" ? "update" : "read"))) return;
     const { binding } = state;
@@ -318,15 +297,16 @@ export async function read(element, state = element[stateKey], options, mode = "
         if (element[stateKey] !== state) return element.read?.();
     }
     if (binding.filtered) {
-        if (mode === "replace" && element.filter)
-            setFilterData(binding, element.filter.get());
-        const task = readFiltered(element, state, options, mode, requested);
+        if (!element.filter) return;
+        while (state.pendingRead) await state.pendingRead;
+        if (element[stateKey] !== state || !element.isConnected) return;
+        const task = readFiltered(element, state, options, mode);
         state.pendingRead = task;
         try { return await task; }
         finally { if (state.pendingRead === task) delete state.pendingRead; }
     }
     if (binding.owner !== element)
-        return read(binding.owner, binding.owner[stateKey], options, mode, requested, element);
+        return read(binding.owner, binding.owner[stateKey], options, mode, element);
     if (!binding.uuid) return;
 
     const revision = state.revision;
@@ -444,7 +424,6 @@ export function remove(element) {
     for (const event of state.branchEvents ?? []) off(event, state.branchListener);
     if (element.awareness === state) delete element.awareness;
     if (state.ownsData && element.data === state.response) delete element.data;
-    if (state.setFilter && element.setFilter === state.setFilter) delete element.setFilter;
     element.removeEventListener("input", realtime);
     if (element.read === state.read) delete element.read;
     if (element.save === state.save) delete element.save;
@@ -463,7 +442,14 @@ export function initialize(element) {
     if (previous && (previous.owner !== binding.owner || previous.uuid !== binding.uuid ||
         previous.type !== binding.type || previous.key !== binding.key ||
         ["organizationId", ...resources.slice(resources.indexOf(binding.type) + 1)]
-            .some(name => previous.data[name] !== binding.data[name]))) remove(element);
+            .some(name => previous.data[name] !== binding.data[name]))) {
+        if (element.filter) {
+            element.filter.index = 0;
+            element.filter.count = undefined;
+            element.filter.generation++;
+        }
+        remove(element);
+    }
 
     if (!binding.isForm && binding.owner === element) {
         getFilters();
@@ -482,6 +468,11 @@ function initializeBinding(element, binding) {
     }
     if (sameBinding(element[stateKey]?.binding, binding)) return;
 
+    if (element[stateKey] && element.filter) {
+        element.filter.index = 0;
+        element.filter.count = undefined;
+        element.filter.generation++;
+    }
     remove(element);
     const state = {
         binding,
@@ -497,53 +488,15 @@ function initializeBinding(element, binding) {
     if (binding.filtered) {
         element.awareness = state;
         Object.defineProperty(state, "data", { get: () => binding.data });
-        state.setFilter = async value => {
-            if (element[stateKey] !== state) return;
-            const append = validFilter(value) && value.loadMore === true &&
-                validFilter(binding.data.filter) &&
-                filterCriteria(value) === filterCriteria(binding.data.filter);
-            if (append) {
-                const base = binding.data.filter;
-                // A page always starts at the element's current cursor, even
-                // if Filter's legacy cache contains an older cursor.
-                if (state.pendingRead) await state.pendingRead;
-                if (element[stateKey] !== state || binding.data.filter !== base || !validFilter(base)) return;
-                if (state.response && (state.response.filter.count === undefined ||
-                    state.response.filter.index < state.response.filter.count) &&
-                    state.windowLimit !== 0)
-                    return read(element, state, undefined, "append", value);
-                if (state.response) return;
-            }
-            if (validFilter(value)) {
-                const { loadMore, ...base } = value;
-                if (loadMore) {
-                    // No compatible loaded window: start at the configured
-                    // initial position, not a cursor from an earlier query.
-                    delete base.startingIndex;
-                    base.index = Number.parseInt(element.getAttribute("filter-index"), 10) || 0;
-                }
-                setFilterData(binding, base);
-            } else setFilterData(binding, value);
-            setResponse(element, state, undefined);
-            if (!validFilter(binding.data.filter)) {
-                state.readVersion++;
-                for (const event of state.branchEvents) off(event, state.branchListener);
-                state.branchEvents.clear();
-                return;
-            }
-            return element.read();
-        };
-        element.setFilter = state.setFilter;
         state.branchEvents = new Set();
         state.branchListener = async response => {
             if (element[stateKey] !== state || disabled(element.getAttribute("update")) || response?.success !== true ||
                 !["create", "update", "delete"].some(operation => response.execute === `db.${binding.type}.${operation}`))
                 return;
             // Do not discard a load-more page when its branch changes in flight.
-            const base = binding.data.filter;
+            const generation = element.filter?.generation;
             while (state.pendingRead) await state.pendingRead;
-            if (element[stateKey] !== state || binding.data.filter !== base ||
-                !validFilter(base)) return;
+            if (element[stateKey] !== state || element.filter?.generation !== generation) return;
             return read(element, state, { localOnly: true }, "refresh");
         };
     }
