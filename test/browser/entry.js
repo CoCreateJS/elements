@@ -1,5 +1,6 @@
 import "@cocreate/render/client";
 import Elements from "../../src/index.js";
+import { getFilters, initialize as initializeFilter } from "../../src/filter.js";
 import ClientDB from "@cocreate/db/client";
 import { emit } from "@cocreate/events/core";
 
@@ -104,3 +105,4 @@ window.__elementsReady = ClientDB.init({
     namespace: "Elements.browser-regression",
     config: { organizationId: "browser-regression-org" }
 });
+window.__filterTest = { getFilters, initialize: initializeFilter };

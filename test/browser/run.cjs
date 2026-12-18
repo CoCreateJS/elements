@@ -185,6 +185,38 @@ async function main() {
         await page.evaluate(id => window.__elementsHarness.notifyObject(id, { uuid: id, name: "Rendered update" }), created.object);
         await page.waitForFunction(() => document.querySelector(".rendered-contact")?.textContent.trim() === "Rendered update");
         assert.equal(await page.locator(".rendered-contact").count(), 1);
+        const originalRenderNode = await page.evaluate(() => document.querySelector(".rendered-contact"));
+        await page.evaluate(() => {
+            const source = document.querySelector("#render-source");
+            const template = document.createElement("template");
+            template.id = "late-contact-template";
+            template.setAttribute("render-key", "$data.object");
+            template.setAttribute("render-as", "contact");
+            template.innerHTML = `<aside class="late-rendered-contact">$contact.name</aside>`;
+            document.body.append(template);
+            source.setAttribute("render-query", "$document #contact-template, $document #late-contact-template");
+        });
+        await page.evaluate(() => document.querySelector("#render-source").read());
+        await page.waitForFunction(() => [...document.querySelectorAll(".late-rendered-contact")]
+            .some(node => node.textContent.trim() === "Ada Lovelace"));
+        await page.evaluate(id => window.__elementsHarness.notifyObject(id, { uuid: id, name: "Both templates" }), created.object);
+        await page.waitForFunction(() => document.querySelector(".rendered-contact")?.textContent.trim() === "Both templates" &&
+            document.querySelector(".late-rendered-contact")?.textContent.trim() === "Both templates");
+        await page.evaluate(() => {
+            window.__lateTemplate = document.querySelector("#late-contact-template");
+            window.__lateTemplate.remove();
+        });
+        await page.evaluate(id => window.__elementsHarness.notifyObject(id, { uuid: id, name: "Late template detached" }), created.object);
+        await page.waitForFunction(() => document.querySelector(".rendered-contact")?.textContent.trim() === "Late template detached");
+        assert.equal(await page.locator(".late-rendered-contact").count(), 1);
+        assert.equal(await page.locator(".late-rendered-contact").textContent(), "Both templates",
+            "removing a template stops future awareness delivery to it without deleting its rendered output");
+        await page.evaluate(() => document.body.append(window.__lateTemplate));
+        await page.evaluate(() => document.querySelector("#render-source").read());
+        await page.waitForFunction(() => [...document.querySelectorAll(".late-rendered-contact")]
+            .some(node => node.textContent.trim() === "Ada Lovelace"));
+        assert.equal(await page.evaluate(() => document.querySelector(".rendered-contact")) === originalRenderNode, true,
+            "updates and template reconnects preserve the existing Render node identity");
 
         // read=false and update=false are independent opt-outs; detached nodes lose updates.
         await setContent(`<input id="read-disabled" storage="test" database="elements" array="contacts" object="${created.object}" key="name" read="false" value="local">

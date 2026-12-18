@@ -157,6 +157,17 @@ test("multiple controls associate by existing queryElements and coalesce stale a
     assert.equal(first.listenerCount("input"), 0, "explicit values do not need input listeners");
     assert.equal(second.listenerCount("input"), 0);
 
+    first.setAttribute("filter-query", "$document #target-b");
+    observer("filterAttributes").callback({ target: first, attributeName: "filter-query" });
+    await settle();
+    assert.equal(targetA.filter.elements.has(first), false, "changing the target selector releases the old association");
+    assert.equal(targetB.filter.elements.has(first), true);
+    assert.deepEqual([...first.filter.targets], [targetB]);
+    first.setAttribute("filter-query", "$document #target-a, $document #target-b");
+    observer("filterAttributes").callback({ target: first, attributeName: "filter-query" });
+    await settle();
+    assert.equal(targetA.filter.elements.has(first), true, "changing the selector back restores the association");
+
     let releaseOld, startedOld;
     const oldGate = new Promise(resolve => { releaseOld = resolve; });
     const oldStarted = new Promise(resolve => { startedOld = resolve; });
@@ -168,14 +179,14 @@ test("multiple controls associate by existing queryElements and coalesce stale a
     first.removeAttribute("filter-query-value");
     first.setAttribute("filter-query-key", "name");
     first.value = "old";
-    const initialization = filter.initialize(first);
+    observer("filterAttributes").callback({ target: first, attributeName: "filter-query-key" });
     await oldStarted;
     currentValue = "new";
     first.value = "new";
     first.dispatchInput();
     await settle();
     releaseOld();
-    await initialization;
+    await settle();
     await settle();
     assert.equal(targetA.filter.get().query.name, "new", "late async values must not replace newer contributions");
     assert.equal(targetB.filter.get().query.name, "new");
@@ -190,6 +201,13 @@ test("multiple controls associate by existing queryElements and coalesce stale a
     filter.remove(first);
     assert.equal(targetA.filter.elements.has(first), false);
     assert.equal(targetB.filter.elements.has(first), false);
+    first.isConnected = true;
+    first.setAttribute("filter-query-key", "active");
+    await filter.initialize(first);
+    assert.equal(first.filter.targets.size, 2, "a reinserted control rediscovers its existing targets");
+    assert.equal(targetA.filter.elements.has(first), true);
+    assert.equal(targetB.filter.elements.has(first), true);
+    filter.remove(first);
     assert.equal(second.filter.targets.has(targetA), true);
     filter.remove(second);
     filter.remove(targetA);
@@ -213,6 +231,22 @@ test("Observer hooks cover inserted nodes, attribute updates and removals", asyn
     control.isConnected = false;
     observer("filterRemovedNodes").callback({ target: control });
     assert.equal(control.filter, undefined);
+});
+
+test("custom non-input controls can asynchronously contribute search values", async () => {
+    const control = new Element("co-create-picker", {
+        "filter-search": "",
+        "filter-operator": "or"
+    });
+    control.getValue = async () => ["A", "B"];
+    await filter.initialize(control);
+    assert.deepEqual(control.filter.get().search, [
+        { value: ["A", "B"], operator: "or", caseSensitive: false }
+    ]);
+    assert.equal(control.listenerCount("input"), 1);
+    control.isConnected = false;
+    filter.remove(control);
+    assert.equal(control.listenerCount("input"), 0);
 });
 
 test("integrated Filter does not require the removed standalone dependency", async () => {
