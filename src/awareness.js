@@ -9,7 +9,7 @@ import "@cocreate/element-prototype";
 import { attributes } from "./attributes.js";
 
 const resources = ["object", "array", "database", "storage"];
-const selector = "[key], [render-query], [data-key], " + resources.map(resource => `[${resource}]`).join(", ");
+const selector = "[key], [render-query], [data-prefix], " + resources.map(resource => `[${resource}]`).join(", ");
 const stateKey = Symbol("awarenessBinding");
 const scopeAttributes = ["host", "organizationId", "apiKey"];
 const optionAttributes = new Set(["broadcast", "broadcastSender", "broadcastClient", "namespace", "room", "isUpsert"]);
@@ -77,7 +77,7 @@ function sameBinding(a, b) {
 }
 
 function fields(form) {
-    return [...form.querySelectorAll("[key], [render-query], [data-key]")].filter(element =>
+    return [...form.querySelectorAll("[key], [render-query], [data-prefix]")].filter(element =>
         element.isConnected && element[stateKey]?.binding.owner === form && !element[stateKey].binding.filtered);
 }
 
@@ -135,7 +135,7 @@ async function receiveInput(event) {
 }
 
 function initializeInput(element) {
-    if (element.matches("[render-query], [data-key]"))
+    if (element.matches("[render-query], [data-prefix]"))
         element.addEventListener("input", receiveInput);
     else element.removeEventListener("input", receiveInput);
 }
@@ -486,7 +486,7 @@ async function saveData(element, state, ownerState) {
             // before the Observer delivers this attribute mutation.
             initialize(owner);
             if (owner.matches("form"))
-                for (const field of owner.querySelectorAll("[key], [render-query], [data-key]")) initialize(field);
+                for (const field of owner.querySelectorAll("[key], [render-query], [data-prefix]")) initialize(field);
         }
     }
     return response;
@@ -552,7 +552,7 @@ export function initialize(element) {
 
 function initializeBinding(element, binding) {
     if (binding.owner !== element && !binding.key &&
-        !element.matches("[render-query], [data-key]")) {
+        !element.matches("[render-query], [data-prefix]")) {
         remove(element);
         return;
     }
@@ -626,7 +626,7 @@ function initializeBinding(element, binding) {
 
     if (binding.isForm) {
         state.initializing = true;
-        for (const field of element.querySelectorAll("[key], [render-query], [data-key]"))
+        for (const field of element.querySelectorAll("[key], [render-query], [data-prefix]"))
             initialize(field);
         delete state.initializing;
     } else if (binding.owner !== element) {
@@ -650,12 +650,12 @@ Observer.init([
         name: "awarenessAttributes",
         types: ["attributes"],
         // No selector: attribute removals must also tear down subscriptions.
-        attributeFilter: [...Object.keys(attributes).filter(name => !["realtime", "collaborative", "read", "update", "save"].includes(name)), "render-query", "data-key"],
+        attributeFilter: [...Object.keys(attributes).filter(name => !["realtime", "collaborative", "read", "update", "save"].includes(name)), "render-query", "data-prefix"],
         callback: ({ target }) => {
             if (target.matches(selector) || target[stateKey]) initialize(target);
             else initializeInput(target);
             if (target.matches("form"))
-                for (const field of target.querySelectorAll("[key], [render-query], [data-key]")) initialize(field);
+                for (const field of target.querySelectorAll("[key], [render-query], [data-prefix]")) initialize(field);
         }
     },
     {

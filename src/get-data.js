@@ -27,7 +27,7 @@ function fields(element, prefix, operation) {
 }
 
 function safePath(path) {
-    return !!path && !path.split(/[.\\[\\]]/).some(part => ["__proto__", "constructor", "prototype"].includes(part));
+    return !!path && !/(?:^|[.\[\]])(?:__proto__|constructor|prototype)(?:$|[.\[\]])/.test(path);
 }
 
 function pathFor(name, key) {
