@@ -199,18 +199,23 @@ async function deliverFilteredResponse(element, state, response, behavior) {
     const generation = element.filter.generation;
     setResponse(element, state, response);
     if (binding.uuid) await setValue(element, response, state, behavior);
-    else await deliverData(element, response,
+    else if (typeof element.renderData === "function") {
+        const templates = queryElements({ element, prefix: "render-" });
+        if (templates.every(template => typeof template.render === "function")) {
+            await Promise.all(templates.map(template => template.render(structuredClone(response))));
+        } else await element.renderData(response);
+    } else await deliverData(element, response,
         resolveValue(element, response, binding, response[binding.type], true));
     if (element[stateKey] === state && element.filter?.generation === generation && element.isConnected)
         element.dispatchEvent(new CustomEvent("fetchedData", { bubbles: true, detail: response }));
 }
 
-async function applyFilteredResponse(element, state, response, query, mode, generation) {
-    const behavior = mode === "refresh" ? "update" : "read";
+async function applyFilteredResponse(element, state, response, query, generation) {
+    const behavior = "read";
     const { binding } = state;
     const type = binding.type;
     if (response?.success !== true || !Array.isArray(response[type])) return;
-    const append = !binding.uuid && mode !== "refresh" && query.index > 0 && state.responseGeneration === generation && !!state.response;
+    const append = !binding.uuid && query.index > 0 && state.responseGeneration === generation && !!state.response;
     subscribeBranches(element, state, response, append);
 
     if (disabled(element.getAttribute(behavior))) return;
@@ -247,72 +252,81 @@ async function applyFilteredResponse(element, state, response, query, mode, gene
 
 }
 
-// A complete, identity-preserving unordered collection can reconcile only
-// the changed records. Partial, sorted or grouped windows need a DB refresh.
+// Position queries resolve membership and order without returning records.
 async function reconcileFiltered(element, state, notification) {
-    const { binding } = state;
+    const { binding, response: previous } = state;
     const { type } = binding;
     const filter = element.filter;
-    const previous = state.response;
     const generation = filter.generation;
-    const query = filter.get();
+    if (binding.uuid) return setValue(element, notification, state, "update");
+    if (!previous || state.responseGeneration !== generation) return;
     const changes = notification[type];
-    if (binding.uuid || !previous || state.responseGeneration !== generation ||
-        previous.filter.startingIndex !== 0 || filter.index !== filter.count ||
-        query.sort?.length || query.group?.length || query.key ||
-        !Array.isArray(changes) || !changes.length ||
-        changes.some(record => !record?.uuid) ||
-        previous[type].some(record => !record?.uuid)) return false;
-
-    const ids = new Set(changes.map(record => record.uuid));
+    if (!changes?.length) return;
+    const query = filter.get();
+    const position = Object.fromEntries(changes.map(record => [record.uuid, null]));
+    const start = previous.filter.startingIndex;
     const deleted = notification.execute === `db.${type}.delete`;
+    const execute = `db.${type}.read`;
+    let positions = position;
     let matches = [];
     if (!deleted) {
         const response = await window.CoCreate.db.execute({
             ...binding.data,
-            [type]: [...ids].map(uuid => ({ uuid })),
-            filter: { ...query, index: 0, limit: 0 },
-            execute: `db.${type}.read`
+            filter: { ...query, index: start, limit: Math.max(1, filter.index - start), position },
+            execute
         }, { localOnly: true });
-        if (response?.success !== true || !Array.isArray(response[type])) return false;
-        matches = response[type];
+        if (response?.success !== true || !response.filter?.position) return;
+        positions = response.filter.position;
+        const ids = Object.keys(positions).filter(uuid => positions[uuid] !== null);
+        if (ids.length) {
+            const data = await window.CoCreate.db.execute({
+                ...binding.data,
+                [type]: ids.map(uuid => ({ uuid })),
+                ...(query.key ? { filter: { key: query.key, limit: 0 } } : {}),
+                execute
+            }, { localOnly: true });
+            if (data?.success !== true) return;
+            matches = data[type];
+        }
     }
     if (element[stateKey] !== state || element.filter !== filter ||
         filter.generation !== generation || !element.isConnected ||
-        disabled(element.getAttribute("update"))) return true;
+        disabled(element.getAttribute("update"))) return;
 
-    const records = new Map(previous[type].map(record => [record.uuid, record]));
-    const before = records.size;
-    const matching = new Map(matches.map(record => [record.uuid, record]));
-    for (const uuid of ids) {
-        if (matching.has(uuid)) records.set(uuid, matching.get(uuid));
-        else records.delete(uuid);
-    }
-    filter.index += records.size - before;
-    filter.count = filter.index;
-    const response = {
-        ...previous,
-        [type]: [...records.values()],
-        filter: { ...previous.filter, index: filter.index, count: filter.count }
+    const ordered = matches.sort((a, b) => positions[a.uuid] - positions[b.uuid]);
+    const reconcile = records => {
+        for (let i = records.length - 1; i >= 0; i--)
+            if (Object.hasOwn(positions, records[i].uuid)) records.splice(i, 1);
+        for (const record of ordered)
+            records.splice(positions[record.uuid] - start, 0, structuredClone(record));
     };
-    await deliverFilteredResponse(element, state, response, "update");
-    return true;
+    const before = previous[type].length;
+    reconcile(previous[type]);
+    filter.index += previous[type].length - before;
+    previous.filter.index = filter.index;
+
+    if (typeof element.renderData === "function") {
+        const templates = queryElements({ element, prefix: "render-" });
+        for (const template of templates) {
+            const data = template.render?.data;
+            if (!data) continue;
+            reconcile(data[type]);
+            data.filter.index = filter.index;
+        }
+        await Promise.all(templates.map(template => template.render?.ready));
+    } else await deliverData(element, previous, resolveValue(element, previous, binding, previous[type], true));
+    if (element[stateKey] === state && filter.generation === generation && element.isConnected)
+        element.dispatchEvent(new CustomEvent("fetchedData", { bubbles: true, detail: previous }));
 }
 
-async function readFiltered(element, state, options, mode) {
+async function readFiltered(element, state, options) {
     const { binding } = state;
     const filter = element.filter;
     const generation = filter.generation;
     const query = filter.get();
-    if (mode === "refresh") {
-        if (!state.response || state.responseGeneration !== generation) return;
-        query.index = state.response.filter.startingIndex ?? 0;
-        query.limit = query.limit === 0 ? 0 : Math.max(query.limit ?? 50, filter.index - query.index);
-    } else if (binding.uuid) {
+    if (binding.uuid) {
         query.index = 0;
-    } else if (state.responseGeneration === generation && state.response &&
-        (query.limit === 0 ||
-            (filter.count !== undefined && filter.index >= filter.count))) return;
+    }
     const version = ++state.readVersion;
     const response = await window.CoCreate.db.execute({
         ...binding.data,
@@ -321,7 +335,7 @@ async function readFiltered(element, state, options, mode) {
     }, options);
     if (element[stateKey] === state && state.readVersion === version &&
         element.filter === filter && filter.generation === generation && element.isConnected)
-        await applyFilteredResponse(element, state, response, query, mode, version, generation);
+        await applyFilteredResponse(element, state, response, query, generation);
     return response;
 }
 
@@ -340,9 +354,9 @@ function scheduleRead(element, state, options) {
     return state.scheduledRead;
 }
 
-export async function read(element, state = element[stateKey], options, mode = "read", field) {
+export async function read(element, state = element[stateKey], options, field) {
     if (!state || !element.isConnected || element[stateKey] !== state) return;
-    if (disabled(element.getAttribute(mode === "refresh" ? "update" : "read"))) return;
+    if (disabled(element.getAttribute("read"))) return;
     const { binding } = state;
     if (!binding.filtered && !binding.isForm && binding.owner === element && element.filter?.elements.size) {
         initialize(element);
@@ -352,13 +366,13 @@ export async function read(element, state = element[stateKey], options, mode = "
         if (!element.filter) return;
         while (state.pendingRead) await state.pendingRead;
         if (element[stateKey] !== state || !element.isConnected) return;
-        const task = readFiltered(element, state, options, mode);
+        const task = readFiltered(element, state, options);
         state.pendingRead = task;
         try { return await task; }
         finally { if (state.pendingRead === task) delete state.pendingRead; }
     }
     if (binding.owner !== element)
-        return read(binding.owner, binding.owner[stateKey], options, mode, element);
+        return read(binding.owner, binding.owner[stateKey], options, element);
     if (!binding.uuid) return;
 
     const revision = state.revision;
@@ -551,11 +565,9 @@ function initializeBinding(element, binding) {
             if (element[stateKey] !== state || element.filter?.generation !== generation) return;
             const task = reconcileFiltered(element, state, response);
             state.pendingRead = task;
-            let reconciled;
-            try { reconciled = await task; }
+            try { await task; }
             finally { if (state.pendingRead === task) delete state.pendingRead; }
-            if (!reconciled && element[stateKey] === state && element.filter?.generation === generation)
-                return read(element, state, { localOnly: true }, "refresh");
+
         };
     }
 
