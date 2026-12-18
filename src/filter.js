@@ -24,12 +24,12 @@ function getState(element) {
 }
 
 function attach(element) {
-    const state = getState(element);
+    const previous = element.filtered || new Set();
     const targets = new Set(element.hasAttribute("filter-query")
         ? queryElements({ element, prefix: "filter-" })
         : [element]);
 
-    for (const target of state.targets || []) {
+    for (const target of previous) {
         if (!targets.has(target)) target.filters?.delete(element);
     }
     for (const target of targets) {
@@ -37,8 +37,8 @@ function attach(element) {
         target.filters.add(element);
     }
 
-    const affected = new Set([...(state.targets || []), ...targets]);
-    state.targets = targets;
+    const affected = new Set([...previous, ...targets]);
+    element.filtered = targets;
     return affected;
 }
 
@@ -76,7 +76,7 @@ export async function updateFilter(element) {
     const filter = await resolveFilter(element);
     if (element[stateKey] !== state || !element.isConnected) return;
     state.filter = filter;
-    notify(state.targets || []);
+    notify(element.filtered || []);
 }
 
 export async function initialize(element) {
@@ -90,13 +90,28 @@ export async function initialize(element) {
     notify(affected);
 }
 
+// Removing filter attributes releases outgoing contributions only;
+// the connected element may still receive external filters.
+function detach(element) {
+    const affected = new Set(element.filtered);
+    for (const target of affected) target.filters?.delete(element);
+    delete element.filtered;
+    delete element[stateKey];
+    notify(affected);
+}
+
 export function remove(element) {
-    const state = element[stateKey];
-    for (const target of state?.targets || []) {
+    const affected = new Set(element.filtered);
+    for (const target of element.filtered || []) {
         target.filters?.delete(element);
     }
+    for (const control of element.filters || []) {
+        control.filtered?.delete(element);
+    }
+    delete element.filtered;
+    delete element.filters;
     delete element[stateKey];
-    notify(state?.targets || []);
+    notify(affected);
 }
 
 export function loadMore(element) {
@@ -116,7 +131,7 @@ Observer.init([
         attributeFilter: [...attributes, "value"],
         callback: ({ target, attributeName }) => {
             if (!target.matches(selector)) {
-                if (target[stateKey]) remove(target);
+                if (target[stateKey]) detach(target);
                 return;
             }
             if (!target[stateKey] || attributeName === "filter-query")
@@ -127,9 +142,8 @@ Observer.init([
     {
         name: "filterRemovedNodes",
         types: ["removedNodes"],
-        selector,
         callback: ({ target }) => {
-            if (!target.isConnected) remove(target);
+            if (!target.isConnected && (target.filtered || target.filters || target[stateKey])) remove(target);
         }
     }
 ]);
@@ -137,5 +151,5 @@ Observer.init([
 for (const element of document.querySelectorAll(selector))
     initialize(element).catch(report);
 
-// Interaction handlers, late target discovery, target removal and async
+// Interaction handlers, late target discovery and async
 // update sequencing remain deferred until the draft is reviewed.
