@@ -28,6 +28,7 @@ async function setup(options = {}) {
 function fixture(prefix = '') {
     const attributes = { 'data-prefix': prefix };
     const form = {
+        nodeType: 1,
         elements: [],
         getAttribute: name => attributes[name] ?? null,
         hasAttribute: name => Object.hasOwn(attributes, name),

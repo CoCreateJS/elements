@@ -79,6 +79,14 @@ async function resolveFilter(element) {
         prefix: "filter",
         normalize: true
     });
+    const key = element.getAttribute("filter-key");
+    if (key && element.hasAttribute("filter-value") &&
+        element.getAttribute("filter-get-data") !== "false" &&
+        element.getAttribute("get-data") !== "false" &&
+        !element.closest?.("[template]") &&
+        !/(?:^|[.\[\]])(?:__proto__|constructor|prototype)(?:$|[.\[\]])/.test(key)) {
+        dotNotationToObject({ [key]: element.getAttribute("filter-value") }, data);
+    }
     const contribution = Object.create(null);
 
     function collect(value, path) {

@@ -85,6 +85,8 @@ Delivery uses the first applicable method: `renderData(response)`, `setData(resp
 
 Filter uses the same JSON, dotted attribute and explicit-key declaration formats as Utils. For example, `filter.query.active="true"`, `filter.limit="20"`, or `filter-key="query.name"` on an input. Use `filter-query` to associate a control with a target. JSON preserves typed values; dotted values are strings, with numeric limit conversion by Filter. Sort, search and group arrays accumulate across controls.
 
+An explicit `filter-key` reads the control value. Set `filter-value` to provide a declared value instead; it takes precedence over the control value.
+
 The integrated Filter composes declarative contributions through `element.filter.get()` and maintains the pagination cursor. Filter changes reset the cursor and call the target’s `read()` method. Ordinary reads append subsequent pages; Elements owns the accumulated response. Render owns template rendering and is loaded separately.
 
 DB responses supply Awareness references. Elements subscribes through shared Events and reconciles affected records using metadata-only position queries and reactive array mutations. The position contract is pending DB implementation; validation uses simulated responses. Removing or rebinding elements releases obsolete listeners.

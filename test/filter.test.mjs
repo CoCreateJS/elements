@@ -58,7 +58,7 @@ class Element {
     dispatchInput(detail = {}, target = this) {
         for (const callback of this.listeners.get("input") ?? []) callback({ detail, target, currentTarget: this });
     }
-    async getValue() { return this.getAttribute("filter-value") ?? this.value; }
+    async getValue() { return this.value; }
 }
 class Document {
     constructor() { this.nodeType = 9; this.elements = []; this.defaultView = globalThis.window; }

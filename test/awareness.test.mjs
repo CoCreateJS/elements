@@ -175,7 +175,7 @@ const addRenderTemplate = (target, id, render) => {
     return template;
 };
 const initialize = async element => {
-    if (element.matches(filterModule.selector))
+    if (filterModule.hasFilter(element))
         await observers.find(observer => observer.name === "filterAddedNodes").callback({ target: element });
     return awareness.initialize(element);
 };
