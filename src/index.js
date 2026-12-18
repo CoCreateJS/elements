@@ -26,10 +26,11 @@ import * as dataKey from "./data-key.js";
 import * as formHandler from "./formHandler.js";
 import * as iframeHandler from "./iframeHandler.js";
 import * as hrefHandler from "./hrefHandler.js";
+import events from "./events.js";
 
 const { reset } = formHandler;
 
-export { awareness, dataKey, formHandler, iframeHandler, hrefHandler, reset };
+export { awareness, dataKey, formHandler, iframeHandler, hrefHandler, events, reset };
 
 export default {
     awareness,
@@ -37,5 +38,6 @@ export default {
     formHandler,
     iframeHandler,
     hrefHandler,
+    events,
     reset
 };

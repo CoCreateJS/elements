@@ -1,0 +1,107 @@
+[
+  {
+    "elements": 100,
+    "runs": [
+      {
+        "init": 2.1000000000931323,
+        "dispatch": 1.9000000001396984,
+        "removal": 1.1000000000931323,
+        "correct": true
+      },
+      {
+        "init": 0.8999999999068677,
+        "dispatch": 5,
+        "removal": 0.6999999999534339,
+        "correct": true
+      },
+      {
+        "init": 0.8999999999068677,
+        "dispatch": 1,
+        "removal": 0.5,
+        "correct": true
+      },
+      {
+        "init": 2.2999999998137355,
+        "dispatch": 0.7000000001862645,
+        "removal": 0.5,
+        "correct": true
+      },
+      {
+        "init": 0.6999999999534339,
+        "dispatch": 1.3999999999068677,
+        "removal": 0.6000000000931323,
+        "correct": true
+      }
+    ]
+  },
+  {
+    "elements": 1000,
+    "runs": [
+      {
+        "init": 7.2999999998137355,
+        "dispatch": 9.899999999906868,
+        "removal": 12.899999999906868,
+        "correct": true
+      },
+      {
+        "init": 6.5,
+        "dispatch": 7.600000000093132,
+        "removal": 7,
+        "correct": true
+      },
+      {
+        "init": 6.7999999998137355,
+        "dispatch": 7.199999999953434,
+        "removal": 6.399999999906868,
+        "correct": true
+      },
+      {
+        "init": 5.099999999860302,
+        "dispatch": 7.199999999953434,
+        "removal": 6.300000000046566,
+        "correct": true
+      },
+      {
+        "init": 4.699999999953434,
+        "dispatch": 7.7999999998137355,
+        "removal": 6.300000000046566,
+        "correct": true
+      }
+    ]
+  },
+  {
+    "elements": 10000,
+    "runs": [
+      {
+        "init": 65.19999999995343,
+        "dispatch": 92.30000000004657,
+        "removal": 70.39999999990687,
+        "correct": true
+      },
+      {
+        "init": 68.60000000009313,
+        "dispatch": 75.69999999995343,
+        "removal": 76.89999999990687,
+        "correct": true
+      },
+      {
+        "init": 46.60000000009313,
+        "dispatch": 132.30000000004657,
+        "removal": 117.9000000001397,
+        "correct": true
+      },
+      {
+        "init": 132.80000000004657,
+        "dispatch": 62.199999999953434,
+        "removal": 63.39999999990687,
+        "correct": true
+      },
+      {
+        "init": 62.199999999953434,
+        "dispatch": 62.39999999990687,
+        "removal": 65.60000000009313,
+        "correct": true
+      }
+    ]
+  }
+]

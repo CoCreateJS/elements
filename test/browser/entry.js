@@ -2,7 +2,7 @@ import "@cocreate/render/client";
 import Elements from "../../src/index.js";
 import { getFilters, initialize as initializeFilter } from "../../src/filter.js";
 import ClientDB from "@cocreate/db/client";
-import { emit } from "@cocreate/events/core";
+import { emit } from "@cocreate/utils";
 
 const records = new Map();
 const requests = [];
@@ -84,6 +84,7 @@ window.CoCreate.elements = Elements;
 window.__elementsHarness = {
     requests,
     records,
+    events: Elements.events,
     emit,
     async notifyObject(uuid, object, execute = "db.object.update") {
         await emit(`awareness.${uuid}`, {

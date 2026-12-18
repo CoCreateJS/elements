@@ -1,7 +1,7 @@
 import { getData, dotNotationToObject, getValueFromObject, uuid, queryElements } from "@cocreate/utils";
 import Observer from "@cocreate/observer";
 import Actions from "@cocreate/actions";
-import { emit } from "@cocreate/events/core";
+import { emit } from "@cocreate/utils";
 
 import { SocketClient as Socket } from "@cocreate/socket";
 

@@ -9,10 +9,12 @@ async function setup(options = {}) {
     const context = vm.createContext({ document: { querySelectorAll: () => [] } });
     const utils = await import('@cocreate/utils/browser');
     const dependencies = {
-        '@cocreate/utils': Object.fromEntries(['getData', 'dotNotationToObject', 'getValueFromObject', 'uuid', 'queryElements'].map(key => [key, utils[key]])),
+        '@cocreate/utils': {
+            ...Object.fromEntries(['getData', 'dotNotationToObject', 'getValueFromObject', 'uuid', 'queryElements'].map(key => [key, utils[key]])),
+            emit: options.emit ?? (async () => {})
+        },
         '@cocreate/observer': { default: { init: configs => observers.push(...configs) } },
         '@cocreate/actions': { default: { init: configs => actions.push(...configs) } },
-        '@cocreate/events/core': { emit: options.emit ?? (async () => {}) },
         '@cocreate/socket': { SocketClient: { send: options.send ?? (async () => {}) } }
     };
     const module = new vm.SourceTextModule(await readFile(new URL('../src/data-key.js', import.meta.url), 'utf8'), { context });

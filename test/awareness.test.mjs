@@ -17,7 +17,7 @@ const dotNotationUrl = new URL("./modules/object/dotNotationToObject.js", utilsR
 const moduleSources = {
     "@cocreate/actions": "export default { init: configs => globalThis.awarenessTest.actions.push(...configs) };",
     "@cocreate/observer": "export default { init: configs => globalThis.awarenessTest.observers.push(...configs) }",
-    "@cocreate/events/core": `
+    "@cocreate/utils": `
         const listeners = globalThis.awarenessTest.listeners;
         export function on(event, callback) {
             if (!listeners.has(event)) listeners.set(event, new Set());
@@ -27,8 +27,7 @@ const moduleSources = {
             listeners.get(event)?.delete(callback);
             if (!listeners.get(event)?.size) listeners.delete(event);
         }
-    `,
-    "@cocreate/utils": `
+        export const emit = async () => {};
         export { getData } from ${JSON.stringify(getDataUrl)};
         export { getValueFromObject } from ${JSON.stringify(new URL("../object/getValueFromObject.js", getDataUrl).href)};
         export { dotNotationToObject } from ${JSON.stringify(dotNotationUrl)};

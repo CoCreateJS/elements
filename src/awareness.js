@@ -1,7 +1,7 @@
 // Declarative resource binding and awareness lifecycle.
 import Actions from "@cocreate/actions";
 import Observer from "@cocreate/observer";
-import { on, off } from "@cocreate/events/core";
+import { on, off } from "@cocreate/utils";
 import { getFilters, selector as filterSelector } from "./filter.js";
 import { evaluateSync } from "@cocreate/evaluate";
 import { getAttributes, getData, getValueFromObject, queryElements } from "@cocreate/utils";

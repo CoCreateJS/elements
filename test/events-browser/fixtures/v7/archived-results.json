@@ -1,0 +1,302 @@
+[
+  {
+    "name": "class first",
+    "actual": "active",
+    "expected": "active",
+    "pass": true
+  },
+  {
+    "name": "class rotation",
+    "actual": "inactive",
+    "expected": "inactive",
+    "pass": true
+  },
+  {
+    "name": "property rotation",
+    "actual": "two",
+    "expected": "two",
+    "pass": true
+  },
+  {
+    "name": "explicit property and query",
+    "actual": "hello",
+    "expected": "hello",
+    "pass": true
+  },
+  {
+    "name": "change",
+    "actual": "changed",
+    "expected": "changed",
+    "pass": true
+  },
+  {
+    "name": "once",
+    "actual": "one",
+    "expected": "one",
+    "pass": true
+  },
+  {
+    "name": "prevent default",
+    "actual": false,
+    "expected": false,
+    "pass": true
+  },
+  {
+    "name": "onload",
+    "actual": "ready",
+    "expected": "ready",
+    "pass": true
+  },
+  {
+    "name": "JSON",
+    "actual": "json",
+    "expected": "json",
+    "pass": true
+  },
+  {
+    "name": "insert text",
+    "actual": "text",
+    "expected": "text",
+    "pass": true
+  },
+  {
+    "name": "added element",
+    "actual": "dynamic",
+    "expected": "dynamic",
+    "pass": true
+  },
+  {
+    "name": "changed declaration",
+    "actual": "updated",
+    "expected": "updated",
+    "pass": true
+  },
+  {
+    "name": "resize",
+    "actual": "sized",
+    "expected": "sized",
+    "pass": true
+  },
+  {
+    "name": "intersection",
+    "actual": "visible",
+    "expected": "visible",
+    "pass": true
+  },
+  {
+    "name": "custom event",
+    "actual": "custom",
+    "expected": "custom",
+    "pass": true
+  },
+  {
+    "name": "async AST",
+    "actual": "evaluated",
+    "expected": "evaluated",
+    "pass": true
+  },
+  {
+    "name": "action callback",
+    "actual": "action",
+    "expected": "action",
+    "pass": true
+  },
+  {
+    "name": "timeout before",
+    "actual": "",
+    "expected": "",
+    "pass": true
+  },
+  {
+    "name": "timeout after",
+    "actual": "later",
+    "expected": "later",
+    "pass": true
+  },
+  {
+    "name": "wait before",
+    "actual": "",
+    "expected": "",
+    "pass": true
+  },
+  {
+    "name": "wait after",
+    "actual": "released",
+    "expected": "released",
+    "pass": true
+  },
+  {
+    "name": "observer ignores unrelated",
+    "actual": "",
+    "expected": "",
+    "pass": true
+  },
+  {
+    "name": "observer matches",
+    "actual": "observed",
+    "expected": "observed",
+    "pass": true
+  },
+  {
+    "name": "async getValue",
+    "actual": "new",
+    "expected": "new",
+    "pass": true
+  },
+  {
+    "name": "setValue skip flag",
+    "actual": true,
+    "expected": true,
+    "pass": true
+  },
+  {
+    "name": "removed declaration",
+    "actual": "",
+    "expected": "",
+    "pass": true
+  },
+  {
+    "name": "group activation",
+    "actual": "active",
+    "expected": "active",
+    "pass": true
+  },
+  {
+    "name": "group deactivation",
+    "actual": "",
+    "expected": "",
+    "pass": true
+  },
+  {
+    "name": "interval repeats",
+    "actual": true,
+    "expected": true,
+    "pass": true
+  },
+  {
+    "name": "interval cleanup",
+    "actual": 6,
+    "expected": 6,
+    "pass": true
+  },
+  {
+    "name": "stop propagation",
+    "actual": 0,
+    "expected": 0,
+    "pass": true
+  },
+  {
+    "name": "stop immediate propagation",
+    "actual": 0,
+    "expected": 0,
+    "pass": true
+  },
+  {
+    "name": "hover dedup",
+    "actual": "a",
+    "expected": "a",
+    "pass": true
+  },
+  {
+    "name": "hover exit",
+    "actual": "b",
+    "expected": "b",
+    "pass": true
+  },
+  {
+    "name": "input dedup",
+    "actual": "a",
+    "expected": "a",
+    "pass": true
+  },
+  {
+    "name": "checkbox state bypass",
+    "actual": "b",
+    "expected": "b",
+    "pass": true
+  },
+  {
+    "name": "observer attribute filter ignores",
+    "actual": "",
+    "expected": "",
+    "pass": true
+  },
+  {
+    "name": "observer attribute filter matches",
+    "actual": "seen",
+    "expected": "seen",
+    "pass": true
+  },
+  {
+    "name": "arbitrary property requires marker",
+    "actual": "",
+    "expected": "",
+    "pass": true
+  },
+  {
+    "name": "marker activates arbitrary property",
+    "actual": "no",
+    "expected": "no",
+    "pass": true
+  },
+  {
+    "name": "marker removal disables arbitrary property",
+    "actual": "",
+    "expected": "",
+    "pass": true
+  },
+  {
+    "name": "nested explicit property",
+    "actual": "7",
+    "expected": "7",
+    "pass": true
+  },
+  {
+    "name": "explicit method false argument",
+    "actual": "false",
+    "expected": "false",
+    "pass": true
+  },
+  {
+    "name": "inherited case-insensitive property",
+    "actual": 4,
+    "expected": 4,
+    "pass": true
+  },
+  {
+    "name": "editor insertion offset",
+    "actual": 42,
+    "expected": 42,
+    "pass": true
+  },
+  {
+    "name": "editor insertion value",
+    "actual": "hello",
+    "expected": "hello",
+    "pass": true
+  },
+  {
+    "name": "editor bypasses native DOM",
+    "actual": "",
+    "expected": "",
+    "pass": true
+  },
+  {
+    "name": "editor legacy range",
+    "actual": 19,
+    "expected": 19,
+    "pass": true
+  },
+  {
+    "name": "public initPrefix",
+    "actual": "api",
+    "expected": "api",
+    "pass": true
+  },
+  {
+    "name": "public updateElements",
+    "actual": "api",
+    "expected": "api",
+    "pass": true
+  }
+]

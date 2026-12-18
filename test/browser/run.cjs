@@ -26,6 +26,8 @@ async function main() {
     try {
         await page.goto(`http://127.0.0.1:${server.address().port}/`);
         await page.evaluate(() => window.__elementsReady);
+        assert.deepEqual(await page.evaluate(() => ["init", "initPrefix", "initElements", "disconnect"].map(key => typeof window.__elementsHarness.events?.[key])),
+            ["function", "function", "function", "function"], "Elements must expose the initialized declarative Events module");
         // Preserve the initialized document and its delegated event listeners.
         const setContent = html => page.evaluate(markup => { document.body.innerHTML = markup; }, html);
 

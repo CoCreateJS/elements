@@ -30,8 +30,9 @@
     "build": "webpack --mode=production --config webpack.config.js",
     "dev": "webpack --config webpack.config.js --watch",
     "test:browser": "webpack --config test/browser/webpack.config.cjs && node test/browser/run.cjs",
-    "test": "node --experimental-vm-modules --test test/*.test.mjs",
-    "test:all": "yarn test && yarn test:browser"
+    "test": "node --experimental-vm-modules --test test/*.test.mjs test/events/*.test.cjs",
+    "test:events:browser": "node test/events-browser/run.mjs",
+    "test:all": "yarn test && yarn test:browser && yarn test:events:browser"
   },
   "repository": {
     "type": "git",
@@ -44,7 +45,7 @@
   },
   "homepage": "https://CoCreateJS.com/docs/elements",
   "funding": {
-    "type": "GitHub Sponsors ❤",
+    "type": "GitHub Sponsors \u2764",
     "url": "https://github.com/sponsors/CoCreateJS"
   },
   "main": "./src/index.js",
@@ -52,7 +53,6 @@
     "@cocreate/actions": "^3.0.2",
     "@cocreate/element-prototype": "^3.0.2",
     "@cocreate/evaluate": "^2.0.2",
-    "@cocreate/events": "^3.0.2",
     "@cocreate/observer": "^3.0.2",
     "@cocreate/socket": "^4.1.1",
     "@cocreate/utils": "^3.1.1"
