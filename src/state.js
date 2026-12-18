@@ -1,8 +1,8 @@
 import { getData, setData, queryElements } from "@cocreate/utils";
 
 // Isolated candidate. No listeners or storage access until explicitly initialized.
-const ids = value => [...new Set((value || "").split(",").map(id => id.trim()).filter(Boolean))];
-const safe = key => key && !["__proto__", "constructor", "prototype"].includes(key);
+const ids = value => typeof value === "string" ? [...new Set(value.split(",").map(id => id.trim()).filter(Boolean))] : [];
+const safe = key => typeof key === "string" && !!key && !["__proto__", "constructor", "prototype"].includes(key.toLowerCase());
 const read = storage => {
     try {
         const data = JSON.parse(storage.getItem("state") || "{}");
@@ -18,6 +18,7 @@ export function createState({ root = document, window: win = root.defaultView,
     const options = { signal: controller.signal };
     const listeners = new WeakSet();
     const originals = new WeakMap();
+    const eligible = element => !element.closest?.("[template]") && element.getAttribute?.("state-set-data") !== "false" && element.getAttribute?.("set-data") !== "false";
     let observer, initialized = false;
     const readers = () => root.querySelectorAll("[state-id], [id]");
     const keys = element => ids(element.getAttribute("state-id") || element.id).filter(safe);
@@ -36,15 +37,17 @@ export function createState({ root = document, window: win = root.defaultView,
     async function restore(elements = readers(), changed) {
         const state = read(storage);
         for (const element of elements) {
+            if (!eligible(element)) continue;
             const names = keys(element);
             if (changed && !names.some(key => changed.has(key))) continue;
             const data = Object.assign(Object.create(null), ...names.filter(key => Object.hasOwn(state, key)).map(key => state[key]));
             let previous = originals.get(element);
+            if (!previous && !Object.keys(data).length) continue;
             if (!previous) originals.set(element, previous = new Map());
             for (const [key, value] of previous) {
                 if (Object.hasOwn(data, key)) continue;
                 if (value === null) element.removeAttribute?.(key);
-                else await apply({ elements: [element], data: { [key]: value } });
+                else element.setAttribute?.(key, value);
                 previous.delete(key);
             }
             for (const key of Object.keys(data)) {
@@ -71,7 +74,7 @@ export function createState({ root = document, window: win = root.defaultView,
         storage.setItem("state", JSON.stringify(state));
         root.title = title;
         history.pushState(snapshot(), "", win.location.href);
-        void sync();
+        void sync().catch(console.error);
         await restore(readers(), changed);
     }
     async function activate(source) {
@@ -82,7 +85,8 @@ export function createState({ root = document, window: win = root.defaultView,
             source.dispatchEvent(new win.CustomEvent("stateEnd"));
             return;
         }
-        const legacy = ids(source.getAttribute("state-to"));
+        if (!Object.keys(data).length) return;
+        const legacy = !source.hasAttribute("state-controls") && !source.hasAttribute("state-query") ? ids(source.getAttribute("state-to")) : [];
         const targets = source.hasAttribute("state-controls")
             ? ids(source.getAttribute("state-controls")).map(id => root.getElementById(id)).filter(Boolean)
             : source.hasAttribute("state-query")
@@ -91,13 +95,13 @@ export function createState({ root = document, window: win = root.defaultView,
         const updates = Object.create(null);
         for (const key of legacy) if (safe(key)) updates[key] = data;
         for (const target of targets)
-            for (const key of keys(target))
+            if (eligible(target)) for (const key of keys(target))
                 if (safe(key)) updates[key] = data;
         // Targets without a stable identity can be updated but cannot be restored.
         if (Object.keys(updates).length)
             await write(updates, { title: source.getAttribute("state-title") || root.title, replace: true });
         for (const target of targets)
-            if (!keys(target).length) await apply({ elements: [target], data });
+            if (eligible(target) && !keys(target).length) await apply({ elements: [target], data });
         source.dispatchEvent(new win.CustomEvent("stateEnd"));
     }
     async function pop(event) {
@@ -108,7 +112,7 @@ export function createState({ root = document, window: win = root.defaultView,
         await restore();
     }
     function listen(source) {
-        if (listeners.has(source)) return;
+        if (listeners.has(source) || source.closest?.("[template]")) return;
         listeners.add(source);
         for (const event of ids(source.getAttribute("state-on") || "click"))
             source.addEventListener(event, () => activate(source).catch(console.error), options);
@@ -122,14 +126,14 @@ export function createState({ root = document, window: win = root.defaultView,
         if (initialized) return;
         initialized = true;
         if (!history.state?.sessionState) history.replaceState({ ...history.state, ...snapshot() }, "", win.location.href);
-        win.addEventListener("popstate", pop, options);
+        win.addEventListener("popstate", event => pop(event).catch(console.error), options);
         const syncVisible = () => {
-            if (root.visibilityState === "visible") void sync();
+            if (root.visibilityState !== "hidden") void sync().catch(console.error);
         };
         win.addEventListener("pageshow", syncVisible, options);
         win.addEventListener("focus", syncVisible, options);
         root.addEventListener?.("visibilitychange", syncVisible, options);
-        win.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", sync, options);
+        win.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => sync().catch(console.error), options);
         win.navigator.serviceWorker?.addEventListener("controllerchange", () => { void sync(); }, options);
         for (const source of root.querySelectorAll("*")) discover(source);
         if (win.MutationObserver && root.documentElement) {
