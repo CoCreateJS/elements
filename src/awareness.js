@@ -280,7 +280,7 @@ async function reconcileFiltered(element, state, notification) {
         positions = response.filter.position;
         const ids = Object.keys(positions).filter(uuid => positions[uuid] !== null);
         const loaded = new Set(previous[type].map(record => record.uuid));
-        matches = changes.filter(record => ids.includes(record.uuid) && loaded.has(record.uuid) && !query.key);
+        matches = changes.filter(record => positions[record.uuid] != null && loaded.has(record.uuid) && !query.key);
         const readIds = ids.filter(uuid => !loaded.has(uuid) || query.key);
         if (readIds.length) {
             const data = await window.CoCreate.db.execute({
@@ -298,13 +298,24 @@ async function reconcileFiltered(element, state, notification) {
         disabled(element.getAttribute("update"))) return;
 
     const ordered = matches.sort((a, b) => positions[a.uuid] - positions[b.uuid]);
+    const matching = new Set(ordered.map(record => record.uuid));
+    const single = Object.keys(positions).length === 1 && ordered.length === 1;
     const reconcile = records => {
+        if (single) {
+            const record = ordered[0];
+            const index = positions[record.uuid] - start;
+            const item = records[index];
+            if (item?.uuid === record.uuid) {
+                Object.assign(item, structuredClone(record));
+                return;
+            }
+        }
         const moving = new Map();
         for (let i = records.length - 1; i >= 0; i--) {
             const record = records[i];
             if (!Object.hasOwn(positions, record.uuid)) continue;
             if (positions[record.uuid] === null) records.splice(i, 1);
-            else if (ordered.some(item => item.uuid === record.uuid)) {
+            else if (matching.has(record.uuid)) {
                 moving.set(record.uuid, record);
                 records.splice(i, 1);
             }
