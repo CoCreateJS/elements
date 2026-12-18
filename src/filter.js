@@ -1,8 +1,23 @@
 // Draft: not imported by Elements until the filter contract is finalized.
+import Observer from "@cocreate/observer";
 import { queryElements } from "@cocreate/utils";
 
 const stateKey = Symbol("filter");
 const filterKeys = ["query", "key", "search", "sort", "group", "limit", "index"];
+
+const attributes = [
+    "filter", "filter-query", "filter-key", "filter-value",
+    "filter-query-key", "filter-query-value", "filter-query-options",
+    "filter-search", "filter-operator", "filter-case-sensitive",
+    "filter-sort-key", "filter-sort-direction", "filter-on",
+    "filter-limit", "filter-index", "filter-group", "filter-type",
+    "filter-value-type"
+];
+export const selector = attributes.map(attribute => "[" + attribute + "]").join(", ");
+
+function report(error) {
+    console.error("[CoCreateElements filter]", error);
+}
 
 function getState(element) {
     return element[stateKey] ??= {};
@@ -89,5 +104,39 @@ export function loadMore(element) {
     return element.setFilter?.({ ...getFilter(element), loadMore: true });
 }
 
-// Observer registration, interaction handlers, target removal and async
-// update sequencing are intentionally deferred until the draft is reviewed.
+Observer.init([
+    {
+        name: "filterAddedNodes",
+        types: ["addedNodes"],
+        selector,
+        callback: ({ target }) => initialize(target).catch(report)
+    },
+    {
+        name: "filterAttributes",
+        types: ["attributes"],
+        attributeFilter: [...attributes, "value"],
+        callback: ({ target, attributeName }) => {
+            if (!target.matches(selector)) {
+                if (target[stateKey]) remove(target);
+                return;
+            }
+            if (!target[stateKey] || attributeName === "filter-query")
+                initialize(target).catch(report);
+            else updateFilter(target).catch(report);
+        }
+    },
+    {
+        name: "filterRemovedNodes",
+        types: ["removedNodes"],
+        selector,
+        callback: ({ target }) => {
+            if (!target.isConnected) remove(target);
+        }
+    }
+]);
+
+for (const element of document.querySelectorAll(selector))
+    initialize(element).catch(report);
+
+// Interaction handlers, late target discovery, target removal and async
+// update sequencing remain deferred until the draft is reviewed.
