@@ -15,7 +15,7 @@ const utilsRoot = import.meta.resolve("@cocreate/utils/browser").replace(/browse
 const queryElementsUrl = new URL("./modules/dom/queryElements.js", utilsRoot).href;
 const dotNotationUrl = new URL("./modules/object/dotNotationToObject.js", utilsRoot).href;
 const moduleSources = {
-    "@cocreate/actions": "export default { init: configs => globalThis.awarenessTest.actions.push(...configs) };",
+    "./actions.js": "export default { init: configs => globalThis.awarenessTest.actions.push(...configs) };",
     "@cocreate/observer": "export default { init: configs => globalThis.awarenessTest.observers.push(...configs) }",
     "@cocreate/utils": `
         const listeners = globalThis.awarenessTest.listeners;

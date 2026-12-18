@@ -23,7 +23,7 @@ async function setup() {
     const actions = { init: entries => definitions.push(...entries), href() { throw new Error('Default href'); } };
     let targets = [];
     const stubs = {
-        '@cocreate/actions': { default: actions },
+        './actions.js': { default: actions },
         '@cocreate/utils': { queryElements: () => targets }
     };
     const context = vm.createContext({ document, location, URL, window: { open: (...args) => opened.push(args) } });

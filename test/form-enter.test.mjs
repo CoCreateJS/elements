@@ -28,7 +28,7 @@ async function run(options = {}) {
     });
     const dependencies = {
         '@cocreate/observer': { default: { init() {} } },
-        '@cocreate/actions': { default: { init() {} } },
+        './actions.js': { default: { init() {} } },
         './prototype/index.js': { default: {} },
         '@cocreate/utils': { queryElements: ({ element }) => {
             assert.equal(element, scope);
@@ -78,7 +78,7 @@ test('reset clears each eligible field once, awaits assignment and preserves res
     let action;
     const deps = {
         '@cocreate/observer': { default: { init() {} } },
-        '@cocreate/actions': { default: { init(config) { action = config; } } },
+        './actions.js': { default: { init(config) { action = config; } } },
         './prototype/index.js': { default: {} },
         '@cocreate/utils': { queryElements: () => [] }
     };

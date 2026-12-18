@@ -17,9 +17,5 @@ module.exports = {
             use: { loader: "esbuild-loader", options: { loader: "js", target: "es2022" } }
         }]
     },
-    resolve: {
-        extensions: [".js"],
-        alias: { "@cocreate/actions$": path.resolve(__dirname, "../../src/actions.js"), "@cocreate/element-prototype$": path.resolve(__dirname, "../../src/prototype/index.js") }
-    },
     performance: { hints: false }
 };

@@ -39,7 +39,7 @@ globalThis.SVGElement = SVGElement;
 globalThis.window = { addEventListener: name => registrations.push(name) };
 
 test("local initialization reuses the standalone Prototype already loaded in the realm", async () => {
-    await import("@cocreate/element-prototype");
+    await import("../../src/prototype/index.js");
     const getAttribute = Element.prototype.getAttribute;
     const getAttributeAsync = Element.prototype.getAttributeAsync;
     const methods = [

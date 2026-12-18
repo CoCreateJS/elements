@@ -14,7 +14,7 @@ async function setup(options = {}) {
             emit: options.emit ?? (async () => {})
         },
         '@cocreate/observer': { default: { init: configs => observers.push(...configs) } },
-        '@cocreate/actions': { default: { init: configs => actions.push(...configs) } },
+        './actions.js': { default: { init: configs => actions.push(...configs) } },
         '@cocreate/socket': { SocketClient: { send: options.send ?? (async () => {}) } }
     };
     const module = new vm.SourceTextModule(await readFile(new URL('../src/get-data.js', import.meta.url), 'utf8'), { context });
