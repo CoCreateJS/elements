@@ -26,6 +26,8 @@ Importing the module initializes its features and registers Observer and Actions
 
 The deepest declared resource determines the operation type: object, array, database or storage. An object binding requires an array. Form fields inherit the form resource unless they declare an independent resource (an independent object requires its own array). Resource identifiers are strings; an explicitly empty identifier denotes creation, while `pending` is not a valid binding.
 
+Forms own the read and awareness subscription for their inherited fields. An explicit inherited-field read delegates to its form and delivers the response to that field; newly inserted fields do not reset their siblings. Standalone resources and independently bound resources inside forms own their own reads and subscriptions. Filtered collections execute their own queries. Elements does not consolidate unrelated reads or maintain a shared resource cache. CoCreateDB owns local and remote retrieval, storage and synchronization.
+
 | Attribute | Purpose |
 | --- | --- |
 | storage, database, array, object | Resource hierarchy |
@@ -81,7 +83,7 @@ Delivery uses the first applicable method: `renderData(response)`, `setData(resp
 </div>
 ```
 
-Filter owns query configuration. Awareness manages the loaded collection window, including append, UUID deduplication and branch refresh. Render owns template rendering; load Render separately when using its features. Render is not a direct Elements dependency. The template above illustrates the binding structure, not a standalone Render installation.
+Filter owns query configuration and supplies changes through the target's `getFilter()` / `setFilter()` integration. Elements manages the current per-element collection response, including append, UUID deduplication and branch refresh, and reports pagination metadata through the existing Filter integration. Render owns template rendering; load Render separately when using its features. Render is not a direct Elements dependency. The template above illustrates the binding structure, not a standalone Render installation.
 
 DB responses supply awareness references. Elements listens to shared Events for matching references and refreshes filtered collections through local-only reads. Removing or rebinding elements removes their obsolete local listeners. Transport-level recipient routing is outside Elements.
 
@@ -181,7 +183,7 @@ yarn test:all
 yarn build
 ```
 
-Use a recent Node version supporting registerHooks and VM modules. The Node suite exercises isolated feature contracts; the browser suite builds its fixture and exercises actual client modules with a simulated DB transport. Validate this revision against compatible sibling module revisions. The revised suites have not yet been fully executed.
+Use a recent Node version supporting registerHooks and VM modules. The Node suite exercises isolated feature contracts using simulated DB responses and awareness events; the browser suite builds its fixture and exercises actual client modules with a simulated DB transport. Database storage, synchronization and networking internals are outside this validation scope. Validate against compatible sibling module revisions and separately verify published dependency compatibility before package release.
 
 ## Announcements
 
