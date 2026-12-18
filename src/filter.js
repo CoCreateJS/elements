@@ -2,19 +2,19 @@
 import Observer from "@cocreate/observer";
 import { queryElements, dotNotationToObject } from "@cocreate/utils";
 
-const filterKeys = ["query", "key", "search", "sort", "group", "limit", "index"];
+const filterKeys = ["query", "key", "search", "sort", "group", "limit"];
 
 const attributes = [
     "filter", "filter-query", "filter-key", "filter-value",
     "filter-query-key", "filter-query-value", "filter-query-options",
     "filter-search", "filter-operator", "filter-case-sensitive",
     "filter-sort-key", "filter-sort-direction",
-    "filter-limit", "filter-index", "filter-group-key", "filter-group-limit", "filter-type",
+    "filter-limit", "filter-group-key", "filter-group-limit", "filter-type",
     "filter-value-type"
 ];
 export const selector = [
     "filter", "filter-key", "filter-query-key", "filter-search",
-    "filter-sort-key", "filter-group-key", "filter-limit", "filter-index"
+    "filter-sort-key", "filter-group-key", "filter-limit"
 ].map(attribute => "[" + attribute + "]").join(", ");
 
 function report(error) {
@@ -154,15 +154,12 @@ async function resolveFilter(element) {
             append("group", { key: groupKey, limit });
     }
 
-    for (const key of ["limit", "index"]) {
-        const attributeValue = attribute("filter-" + key);
-        if (attributeValue !== null) {
-            const value = key === "limit" && attributeValue === "" ? await getValue() : attributeValue;
-            if (!hasValue(value)) continue;
-            const number = Number(value);
-            if (Number.isSafeInteger(number) && number >= 0)
-                contribution[key] = number;
-        }
+    const limit = attribute("filter-limit");
+    if (limit !== null) {
+        const value = limit === "" ? await getValue() : limit;
+        const number = Number(value);
+        if (hasValue(value) && Number.isSafeInteger(number) && number >= 0)
+            contribution.limit = number;
     }
     return contribution;
 }
