@@ -1,4 +1,4 @@
-// Draft: not imported by Elements until the filter contract is finalized.
+// Declarative filter contributions and target associations.
 import Observer from "@cocreate/observer";
 import { queryElements } from "@cocreate/utils";
 
@@ -8,13 +8,13 @@ const attributes = [
     "filter", "filter-query", "filter-key", "filter-value",
     "filter-query-key", "filter-query-value", "filter-query-options",
     "filter-search", "filter-operator", "filter-case-sensitive",
-    "filter-sort-key", "filter-sort-direction", "filter-on",
+    "filter-sort-key", "filter-sort-direction",
     "filter-limit", "filter-index", "filter-group-key", "filter-group-limit", "filter-type",
     "filter-value-type"
 ];
 export const selector = [
     "filter", "filter-key", "filter-query-key", "filter-search",
-    "filter-sort-key", "filter-group-key", "filter-limit", "filter-index", "filter-on"
+    "filter-sort-key", "filter-group-key", "filter-limit", "filter-index"
 ].map(attribute => "[" + attribute + "]").join(", ");
 
 function report(error) {
@@ -46,6 +46,10 @@ export class Filter {
         for (const control of this.elements)
             mergeFilter(filter, control.filter?.value);
         return filter;
+    }
+
+    more() {
+        return this.element.setFilter?.({ ...this.get(), loadMore: true });
     }
 
     read() {
@@ -91,10 +95,6 @@ export function getFilters() {
     for (const element of document.querySelectorAll("[filter-query]")) {
         if (element.matches(selector)) attach(element);
     }
-}
-
-export function getFilter(element) {
-    return element.filter?.get() || {};
 }
 
 function handleInput(event) {
@@ -151,10 +151,6 @@ export function remove(element) {
     delete element.filter;
 }
 
-export function loadMore(element) {
-    return element.setFilter?.({ ...getFilter(element), loadMore: true });
-}
-
 Observer.init([
     {
         name: "filterAddedNodes",
@@ -191,5 +187,4 @@ Observer.init([
 for (const element of document.querySelectorAll(selector))
     initialize(element).catch(report);
 
-// Attribute resolution, discovery integration, pagination metadata,
-// and Awareness integration remain deferred until the draft is reviewed.
+// Attribute resolution, contribution merging and pagination metadata remain pending.
