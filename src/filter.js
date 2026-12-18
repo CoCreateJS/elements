@@ -2,7 +2,6 @@
 import Observer from "@cocreate/observer";
 import { queryElements } from "@cocreate/utils";
 
-const stateKey = Symbol("filter");
 const filterKeys = ["query", "key", "search", "sort", "group", "limit", "index"];
 
 const attributes = [
@@ -19,27 +18,59 @@ function report(error) {
     console.error("[CoCreateElements filter]", error);
 }
 
+export class Filter {
+    constructor(element) {
+        this.element = element;
+        this.elements = new Set();
+        this.targets = new Set();
+        this.value = {};
+    }
+
+    set(control, read = true) {
+        this.elements.add(control);
+        getState(control).targets.add(this.element);
+        if (read) this.read();
+    }
+
+    delete(control) {
+        if (!this.elements.delete(control)) return;
+        control.filter?.targets.delete(this.element);
+        this.read();
+    }
+
+    get() {
+        const filter = {};
+        for (const control of this.elements)
+            mergeFilter(filter, control.filter?.value);
+        return filter;
+    }
+
+    read() {
+        clearTimeout(this.timeout);
+        this.timeout = setTimeout(() => {
+            delete this.timeout;
+            if (this.element.isConnected && this.element.filter === this)
+                Promise.resolve().then(() => this.element.read?.()).catch(report);
+        }, 0);
+    }
+}
+
 function getState(element) {
-    return element[stateKey] ??= {};
+    return element.filter ??= new Filter(element);
 }
 
 function attach(element) {
-    const previous = element.filtered || new Set();
+    const state = getState(element);
     const targets = new Set(element.hasAttribute("filter-query")
         ? queryElements({ element, prefix: "filter-" })
         : [element]);
 
-    for (const target of previous) {
-        if (!targets.has(target)) target.filters?.delete(element);
+    for (const target of state.targets) {
+        if (!targets.has(target)) target.filter?.delete(element);
     }
     for (const target of targets) {
-        target.filters ??= new Set();
-        target.filters.add(element);
+        if (!state.targets.has(target)) getState(target).set(element, false);
     }
-
-    const affected = new Set([...previous, ...targets]);
-    element.filtered = targets;
-    return affected;
 }
 
 function mergeFilter(target, source = {}) {
@@ -58,60 +89,41 @@ async function resolveFilter(element) {
 }
 
 export function getFilter(element) {
-    const filter = {};
-    for (const control of element.filters || []) {
-        mergeFilter(filter, control[stateKey]?.filter);
-    }
-    return filter;
-}
-
-function notify(targets) {
-    for (const target of targets) {
-        if (target.isConnected) target.setFilter?.(getFilter(target));
-    }
+    return element.filter?.get() || {};
 }
 
 export async function updateFilter(element) {
     const state = getState(element);
-    const filter = await resolveFilter(element);
-    if (element[stateKey] !== state || !element.isConnected) return;
-    state.filter = filter;
-    notify(element.filtered || []);
+    const revision = state.revision = (state.revision || 0) + 1;
+    const value = await resolveFilter(element);
+    if (element.filter !== state || state.revision !== revision || !element.isConnected) return;
+    state.value = value;
+    for (const target of state.targets)
+        target.filter.set(element);
 }
 
 export async function initialize(element) {
-    // Associate synchronously so asynchronous value resolution cannot
-    // determine registration order.
-    const affected = attach(element);
-    const state = getState(element);
-    const filter = await resolveFilter(element);
-    if (element[stateKey] !== state || !element.isConnected) return;
-    state.filter = filter;
-    notify(affected);
+    // Preserve registration order before asynchronous value resolution.
+    attach(element);
+    await updateFilter(element);
 }
 
-// Removing filter attributes releases outgoing contributions only;
-// the connected element may still receive external filters.
+// Removing filter attributes releases outgoing contributions only.
 function detach(element) {
-    const affected = new Set(element.filtered);
-    for (const target of affected) target.filters?.delete(element);
-    delete element.filtered;
-    delete element[stateKey];
-    notify(affected);
+    const state = element.filter;
+    if (!state) return;
+    state.revision = (state.revision || 0) + 1;
+    for (const target of state.targets) target.filter?.delete(element);
+    state.value = {};
 }
 
 export function remove(element) {
-    const affected = new Set(element.filtered);
-    for (const target of element.filtered || []) {
-        target.filters?.delete(element);
-    }
-    for (const control of element.filters || []) {
-        control.filtered?.delete(element);
-    }
-    delete element.filtered;
-    delete element.filters;
-    delete element[stateKey];
-    notify(affected);
+    const state = element.filter;
+    if (!state) return;
+    detach(element);
+    for (const control of state.elements) state.delete(control);
+    clearTimeout(state.timeout);
+    delete element.filter;
 }
 
 export function loadMore(element) {
@@ -131,10 +143,10 @@ Observer.init([
         attributeFilter: [...attributes, "value"],
         callback: ({ target, attributeName }) => {
             if (!target.matches(selector)) {
-                if (target[stateKey]) detach(target);
+                if (target.filter) detach(target);
                 return;
             }
-            if (!target[stateKey] || attributeName === "filter-query")
+            if (!target.filter || !target.filter.targets.size || attributeName === "filter-query")
                 initialize(target).catch(report);
             else updateFilter(target).catch(report);
         }
@@ -143,7 +155,7 @@ Observer.init([
         name: "filterRemovedNodes",
         types: ["removedNodes"],
         callback: ({ target }) => {
-            if (!target.isConnected && (target.filtered || target.filters || target[stateKey])) remove(target);
+            if (!target.isConnected && target.filter) remove(target);
         }
     }
 ]);
@@ -151,5 +163,5 @@ Observer.init([
 for (const element of document.querySelectorAll(selector))
     initialize(element).catch(report);
 
-// Interaction handlers, late target discovery and async
-// update sequencing remain deferred until the draft is reviewed.
+// Interaction handlers, demand-driven discovery, pagination metadata,
+// and Awareness integration remain deferred until the draft is reviewed.
