@@ -129,7 +129,9 @@ export function createEngine(root = document, deps = {}) {
     if(!el.isConnected||!source.isConnected){clearInterval(current.timer);current.timer=null;return;}
     run(el,plan,params,eventSource,payload);
    },+options['set-interval']);
-   const targets=options.query||params?query(source,options.query||params,plan.name):[source];
+   const targets=options.controls!==undefined
+    ? options.controls.split(',').map(id=>document.getElementById(id.trim())).filter(Boolean)
+    : options.query||params?query(source,options.query||params,plan.name):[source];
    const context=source===el?eventSource:source;
    for (const target of targets) {
     if (!isSourceActive()) break;
