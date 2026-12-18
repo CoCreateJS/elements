@@ -194,12 +194,23 @@ function setResponse(element, state, response) {
     }
 }
 
-async function applyFilteredResponse(element, state, response, query, mode, version, generation) {
+async function deliverFilteredResponse(element, state, response, behavior) {
+    const { binding } = state;
+    const generation = element.filter.generation;
+    setResponse(element, state, response);
+    if (binding.uuid) await setValue(element, response, state, behavior);
+    else await deliverData(element, response,
+        resolveValue(element, response, binding, response[binding.type], true));
+    if (element[stateKey] === state && element.filter?.generation === generation && element.isConnected)
+        element.dispatchEvent(new CustomEvent("fetchedData", { bubbles: true, detail: response }));
+}
+
+async function applyFilteredResponse(element, state, response, query, mode, generation) {
     const behavior = mode === "refresh" ? "update" : "read";
     const { binding } = state;
     const type = binding.type;
     if (response?.success !== true || !Array.isArray(response[type])) return;
-    const append = mode !== "refresh" && query.index > 0 && state.responseGeneration === generation && !!state.response;
+    const append = !binding.uuid && mode !== "refresh" && query.index > 0 && state.responseGeneration === generation && !!state.response;
     subscribeBranches(element, state, response, append);
 
     if (disabled(element.getAttribute(behavior))) return;
@@ -232,12 +243,8 @@ async function applyFilteredResponse(element, state, response, query, mode, vers
     element.filter.index = page.index;
     element.filter.count = page.count;
     state.responseGeneration = generation;
-    setResponse(element, state, accumulated);
-    if (binding.uuid) await setValue(element, accumulated, state, behavior);
-    else await deliverData(element, accumulated,
-        resolveValue(element, accumulated, binding, records, true));
-    if (element[stateKey] !== state || state.readVersion !== version || !element.isConnected) return;
-    element.dispatchEvent(new CustomEvent("fetchedData", { bubbles: true, detail: accumulated }));
+    await deliverFilteredResponse(element, state, accumulated, behavior);
+
 }
 
 // A complete, identity-preserving unordered collection can reconcile only
@@ -288,10 +295,7 @@ async function reconcileFiltered(element, state, notification) {
         [type]: [...records.values()],
         filter: { ...previous.filter, index: filter.index, count: filter.count }
     };
-    setResponse(element, state, response);
-    await deliverData(element, response, resolveValue(element, response, binding, response[type], true));
-    if (element[stateKey] === state && filter.generation === generation && element.isConnected)
-        element.dispatchEvent(new CustomEvent("fetchedData", { bubbles: true, detail: response }));
+    await deliverFilteredResponse(element, state, response, "update");
     return true;
 }
 
@@ -304,8 +308,10 @@ async function readFiltered(element, state, options, mode) {
         if (!state.response || state.responseGeneration !== generation) return;
         query.index = state.response.filter.startingIndex ?? 0;
         query.limit = query.limit === 0 ? 0 : Math.max(query.limit ?? 50, filter.index - query.index);
+    } else if (binding.uuid) {
+        query.index = 0;
     } else if (state.responseGeneration === generation && state.response &&
-        (binding.uuid || query.limit === 0 ||
+        (query.limit === 0 ||
             (filter.count !== undefined && filter.index >= filter.count))) return;
     const version = ++state.readVersion;
     const response = await window.CoCreate.db.execute({
