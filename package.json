@@ -30,6 +30,7 @@
     "build": "webpack --mode=production --config webpack.config.js",
     "dev": "webpack --config webpack.config.js --watch",
     "test:browser": "webpack --config test/browser/webpack.config.cjs && node test/browser/run.cjs",
+    "test:state-candidate:browser": "node test/state-candidate.browser.mjs",
     "test": "node --experimental-vm-modules --test test/*.test.mjs test/events/*.test.cjs",
     "test:events:browser": "node test/events-browser/run.mjs",
     "test:all": "yarn test && yarn test:browser && yarn test:events:browser"

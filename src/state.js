@@ -1,4 +1,4 @@
-import { getData, setData, queryElements } from "@cocreate/utils";
+import { getData, setData, queryElements } from "@cocreate/utils/browser";
 
 // Isolated candidate. No listeners or storage access until explicitly initialized.
 const ids = value => typeof value === "string" ? [...new Set(value.split(",").map(id => id.trim()).filter(Boolean))] : [];
