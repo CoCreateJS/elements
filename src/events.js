@@ -81,30 +81,24 @@ export function createEngine(root = document, deps = {}) {
  }
  async function collectOperations(source,prefix){
   const data = await getData({elements:[source],prefix,normalize:false});
-  const operations = Object.entries(data).map(([key,value]) => [key,value,!source.hasAttribute(prefix+"."+key) || source.getAttribute(prefix+"-key")===key]);
+  const explicitKey=source.getAttribute(prefix+"-key");
+  const operations = Object.entries(data).map(([key,value]) => [key,value,explicitKey===key||explicitKey===key+"[]" ? "value" : !source.hasAttribute(prefix+"."+key) || source.getAttribute(prefix+"."+key)!==value]);
   const expression=source.getAttribute(prefix);
   if(expression?.trim().startsWith('$') && !source.closest?.('[template]') && source.getAttribute(prefix+'-get-data')!=='false' && source.getAttribute('get-data')!=='false') operations.push([null,expression,true]);
   return operations;
  }
- function applyOperations(target,source,eventRoot,prefix,plan,eventSource,payload,isActive,operations){
-  let pending;
-  const schedule=task=>{
-   if(pending){pending=pending.then(task);return;}
-   const result=task();
-   if(result?.then)pending=result;
-  };
+ async function applyOperations(target,source,eventRoot,prefix,plan,eventSource,payload,isActive,operations){
   for(const op of operations){
+   if (!isActive()) return;
    const [rawKey,rawValue,ast]=op;
-   schedule(() => {
-    if (!isActive()) return;
-    const resolved = ast || payload !== undefined || eventSource !== source
-     ? evaluate(rawValue,eventSource,payload)
-     : deps.getAttribute ? deps.getAttribute(source,prefix+'.'+rawKey) : rawValue;
-    const applyValue = value => applyEntries(target,source,eventRoot,prefix,plan,op,value,eventSource,isActive);
-    return resolved?.then ? resolved.then(applyValue) : applyValue(resolved);
-   });
+   const resolved = ast === "value" ? rawValue : ast || payload !== undefined || eventSource !== source
+    ? evaluate(rawValue,eventSource,payload)
+    : deps.getAttribute && source.getAttribute(prefix+'.'+rawKey)===rawValue
+     ? deps.getAttribute(source,prefix+'.'+rawKey) : evaluate(rawValue,eventSource,payload);
+   const value = resolved?.then ? await resolved : resolved;
+   if (!isActive()) return;
+   await applyEntries(target,source,eventRoot,prefix,plan,op,value,eventSource,isActive);
   }
-  return pending;
  }
  async function run(el,plan,params,eventSource=el,payload){
   const isActive = () => el.isConnected && !plan.controller.signal.aborted;
@@ -123,7 +117,7 @@ export function createEngine(root = document, deps = {}) {
     run(el,plan,params,eventSource,payload);
    },+options['set-interval']);
    const targets=options.controls!==undefined
-    ? options.controls.split(',').map(id=>document.getElementById(id.trim())).filter(Boolean)
+    ? [...new Set(options.controls.split(',').map(id=>id.trim()).filter(Boolean))].map(id=>(source.ownerDocument||root).getElementById(id)).filter(Boolean)
     : options.query||params?query(source,options.query||params,plan.name):[source];
    const context=source===el?eventSource:source;
    const operations = await collectOperations(source,plan.name);
