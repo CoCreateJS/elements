@@ -33,6 +33,7 @@ export class Filter {
     }
 
     set(control) {
+        if (this.elements.has(control)) return;
         this.elements.add(control);
         getState(control).targets.add(this.element);
         this.read();
@@ -197,7 +198,7 @@ async function updateFilter(element) {
     if (element.filter !== state || state.revision !== revision || !element.isConnected) return;
     state.value = value;
     for (const target of state.targets)
-        target.filter.set(element);
+        target.filter.read();
 }
 
 export async function initialize(element) {
