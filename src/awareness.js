@@ -240,6 +240,61 @@ async function applyFilteredResponse(element, state, response, query, mode, vers
     element.dispatchEvent(new CustomEvent("fetchedData", { bubbles: true, detail: accumulated }));
 }
 
+// A complete, identity-preserving unordered collection can reconcile only
+// the changed records. Partial, sorted or grouped windows need a DB refresh.
+async function reconcileFiltered(element, state, notification) {
+    const { binding } = state;
+    const { type } = binding;
+    const filter = element.filter;
+    const previous = state.response;
+    const generation = filter.generation;
+    const query = filter.get();
+    const changes = notification[type];
+    if (binding.uuid || !previous || state.responseGeneration !== generation ||
+        previous.filter.startingIndex !== 0 || filter.index !== filter.count ||
+        query.sort?.length || query.group?.length || query.key ||
+        !Array.isArray(changes) || !changes.length ||
+        changes.some(record => !record?.uuid) ||
+        previous[type].some(record => !record?.uuid)) return false;
+
+    const ids = new Set(changes.map(record => record.uuid));
+    const deleted = notification.execute === `db.${type}.delete`;
+    let matches = [];
+    if (!deleted) {
+        const response = await window.CoCreate.db.execute({
+            ...binding.data,
+            [type]: [...ids].map(uuid => ({ uuid })),
+            filter: { ...query, index: 0, limit: 0 },
+            execute: `db.${type}.read`
+        }, { localOnly: true });
+        if (response?.success !== true || !Array.isArray(response[type])) return false;
+        matches = response[type];
+    }
+    if (element[stateKey] !== state || element.filter !== filter ||
+        filter.generation !== generation || !element.isConnected ||
+        disabled(element.getAttribute("update"))) return true;
+
+    const records = new Map(previous[type].map(record => [record.uuid, record]));
+    const before = records.size;
+    const matching = new Map(matches.map(record => [record.uuid, record]));
+    for (const uuid of ids) {
+        if (matching.has(uuid)) records.set(uuid, matching.get(uuid));
+        else records.delete(uuid);
+    }
+    filter.index += records.size - before;
+    filter.count = filter.index;
+    const response = {
+        ...previous,
+        [type]: [...records.values()],
+        filter: { ...previous.filter, index: filter.index, count: filter.count }
+    };
+    setResponse(element, state, response);
+    await deliverData(element, response, resolveValue(element, response, binding, response[type], true));
+    if (element[stateKey] === state && filter.generation === generation && element.isConnected)
+        element.dispatchEvent(new CustomEvent("fetchedData", { bubbles: true, detail: response }));
+    return true;
+}
+
 async function readFiltered(element, state, options, mode) {
     const { binding } = state;
     const filter = element.filter;
@@ -488,7 +543,13 @@ function initializeBinding(element, binding) {
             const generation = element.filter?.generation;
             while (state.pendingRead) await state.pendingRead;
             if (element[stateKey] !== state || element.filter?.generation !== generation) return;
-            return read(element, state, { localOnly: true }, "refresh");
+            const task = reconcileFiltered(element, state, response);
+            state.pendingRead = task;
+            let reconciled;
+            try { reconciled = await task; }
+            finally { if (state.pendingRead === task) delete state.pendingRead; }
+            if (!reconciled && element[stateKey] === state && element.filter?.generation === generation)
+                return read(element, state, { localOnly: true }, "refresh");
         };
     }
 
