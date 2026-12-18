@@ -159,15 +159,18 @@ const emit = async (event, response) => Promise.all([...listeners.get(event) ?? 
 const updateCount = () => requests.filter(request => request.execute.endsWith(".update")).length;
 
 test("isolated leaf awareness contract", async t => {
-    await t.test("form fields and arbitrary standalone tags initialize independently", async () => {
+    await t.test("form owns inherited reads while standalone tags initialize independently", async () => {
         await settle();
         assert.ok(requests.some(request => request.execute === "db.object.read" && request.object[0].uuid === "one"));
         assert.ok(requests.some(request => request.execute === "db.object.read" && request.object[0].uuid === "two"));
         assert.equal(name.value, "Frank");
         assert.equal(email.value, "frank@example.test");
         assert.equal(standalone.value, "Frank");
-        assert.equal(form.awareness, undefined);
-        assert.equal(listeners.get("awareness.one").size, 2);
+        assert.ok(form.awareness);
+        assert.equal(name.awareness, undefined);
+        assert.equal(email.awareness, undefined);
+        assert.equal(listeners.get("awareness.one").size, 1);
+        assert.equal(requests.filter(request => request.execute === "db.object.read" && request.object[0].uuid === "one").length, 1);
         assert.equal(updateCount(), 0, "programmatic value changes must not save");
         for (const element of elements) {
             assert.equal(typeof element.read, "function");
@@ -175,7 +178,7 @@ test("isolated leaf awareness contract", async t => {
         }
     });
 
-    await t.test("inherited fields support explicit independent read and save", async () => {
+    await t.test("inherited fields support explicit delegated read and individual save", async () => {
         await name.read();
         name.value = "Francisco";
         await name.save();
@@ -246,7 +249,7 @@ test("isolated leaf awareness contract", async t => {
         email.attributes.realtime = "true";
     });
 
-    await t.test("resource events update leaves, not forms or unrelated bindings", async () => {
+    await t.test("form awareness updates inherited fields but not unrelated bindings", async () => {
         const unrelatedValue = standalone.value;
         const count = updateCount();
         await emit("awareness.one", { success: true, execute: "db.object.update", array: "contacts",
@@ -295,13 +298,13 @@ test("isolated leaf awareness contract", async t => {
         assert.equal(name.value, "Frank");
         assert.equal(email.value, "frank@example.test");
         assert.equal(listeners.has("awareness.one"), false);
-        assert.equal(listeners.get("awareness.four").size, 2);
+        assert.equal(listeners.get("awareness.four").size, 1);
         name.value = "New binding";
         await name.save();
         assert.equal(requests.at(-1).object[0].uuid, "four");
     });
 
-    await t.test("late child reads independently and can be removed", async () => {
+    await t.test("late child delegates its read without overwriting siblings", async () => {
         const late = new Element("span", { key: "name" });
         late.parent = form;
         form.children.push(late);
@@ -316,7 +319,7 @@ test("isolated leaf awareness contract", async t => {
         form.children = form.children.filter(child => child !== late);
         mutate("awarenessRemovedNodes", late);
         assert.equal(late.read, undefined);
-        assert.equal(listeners.get("awareness.four").size, 2);
+        assert.equal(listeners.get("awareness.four").size, 1);
     });
 
     await t.test("storage, database and array resolve the deepest declared resource", async () => {
@@ -404,8 +407,10 @@ test("isolated leaf awareness contract", async t => {
         assert.ok(requests.slice(count).some(request => request.execute === "db.object.read" && request.object[0].uuid === uuid));
         assert.equal(first.value, "Frank");
         assert.equal(second.value, "frank@example.test");
-        assert.equal(listeners.get("awareness." + uuid).size, 2);
-        assert.equal(fresh.awareness, undefined);
+        assert.equal(listeners.get("awareness." + uuid).size, 1);
+        assert.ok(fresh.awareness);
+        assert.equal(first.awareness, undefined);
+        assert.equal(second.awareness, undefined);
         second.value = "after@example.test";
         await second.save();
         assert.deepEqual(requests.at(-1).object, [{ uuid, email: "after@example.test" }]);
