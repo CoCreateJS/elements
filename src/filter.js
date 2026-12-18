@@ -92,7 +92,26 @@ export function getFilter(element) {
     return element.filter?.get() || {};
 }
 
-export async function updateFilter(element) {
+function handleInput(event) {
+    if (event.skip || event.target !== event.currentTarget) return;
+    updateFilter(event.currentTarget).catch(report);
+}
+
+function initializeInput(element) {
+    const requiresValue =
+        element.hasAttribute("filter-search") ||
+        (element.hasAttribute("filter-query-key") &&
+            !element.hasAttribute("filter-query-value")) ||
+        (element.hasAttribute("filter-key") &&
+            !element.hasAttribute("filter-value"));
+
+    if (requiresValue)
+        element.addEventListener("input", handleInput);
+    else
+        element.removeEventListener("input", handleInput);
+}
+
+async function updateFilter(element) {
     const state = getState(element);
     const revision = state.revision = (state.revision || 0) + 1;
     const value = await resolveFilter(element);
@@ -104,12 +123,14 @@ export async function updateFilter(element) {
 
 export async function initialize(element) {
     // Preserve registration order before asynchronous value resolution.
+    initializeInput(element);
     attach(element);
     await updateFilter(element);
 }
 
 // Removing filter attributes releases outgoing contributions only.
 function detach(element) {
+    element.removeEventListener("input", handleInput);
     const state = element.filter;
     if (!state) return;
     state.revision = (state.revision || 0) + 1;
@@ -148,7 +169,10 @@ Observer.init([
             }
             if (!target.filter || !target.filter.targets.size || attributeName === "filter-query")
                 initialize(target).catch(report);
-            else updateFilter(target).catch(report);
+            else {
+                initializeInput(target);
+                updateFilter(target).catch(report);
+            }
         }
     },
     {
@@ -163,5 +187,5 @@ Observer.init([
 for (const element of document.querySelectorAll(selector))
     initialize(element).catch(report);
 
-// Interaction handlers, demand-driven discovery, pagination metadata,
+// Attribute resolution, demand-driven discovery, pagination metadata,
 // and Awareness integration remain deferred until the draft is reviewed.
