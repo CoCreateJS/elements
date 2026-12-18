@@ -18,7 +18,7 @@ export function createState({ root = document, window: win = root.defaultView,
     const options = { signal: controller.signal };
     const listeners = new WeakSet();
     const readers = () => root.querySelectorAll("[state-id], [id]");
-    const keys = element => ids(element.getAttribute("state-id") || element.id);
+    const keys = element => ids(element.getAttribute("state-id") || element.id).filter(safe);
     const snapshot = () => ({
         sessionState: JSON.stringify(read(storage)),
         title: root.title, url: win.location.href
@@ -31,37 +31,44 @@ export function createState({ root = document, window: win = root.defaultView,
             state: storage.getItem("state") || "{}",
             theme: win.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light" });
     }
-    async function restore(elements = readers()) {
+    async function restore(elements = readers(), changed) {
         const state = read(storage);
         for (const element of elements)
             for (const key of keys(element))
-                if (safe(key) && Object.hasOwn(state, key))
+                if ((!changed || changed.has(key)) && Object.hasOwn(state, key))
                     await apply({ elements: [element], data: state[key] });
     }
     async function write(updates, { title = root.title, replace = false } = {}) {
         const state = read(storage);
+        const changed = new Set();
         for (const [key, data] of Object.entries(updates)) {
             if (!safe(key) || !data || typeof data !== "object" || Array.isArray(data)) continue;
             state[key] = replace ? { ...data } : { ...state[key], ...data };
+            changed.add(key);
         }
+        if (!changed.size) return;
         storage.setItem("state", JSON.stringify(state));
         root.title = title;
         history.pushState(snapshot(), "", win.location.href);
         void sync();
-        await restore();
+        await restore(readers(), changed);
     }
     async function activate(source) {
         const data = await collect({ elements: [source], prefix: "state", normalize: false });
-        const navigation = data.href || data.src;
+        const navigation = [data.href, data.src].find(value => value === "$back" || value === "$forward");
         if (navigation === "$back" || navigation === "$forward") {
             history[navigation.slice(1)]();
+            source.dispatchEvent(new win.CustomEvent("stateEnd"));
             return;
         }
+        const legacy = ids(source.getAttribute("state-to"));
         const targets = source.hasAttribute("state-controls")
             ? ids(source.getAttribute("state-controls")).map(id => root.getElementById(id)).filter(Boolean)
             : source.hasAttribute("state-query")
-                ? query({ element: source, prefix: "state-" }) : [source];
+                ? query({ element: source, prefix: "state-" })
+                : legacy.length ? [] : [source];
         const updates = Object.create(null);
+        for (const key of legacy) if (safe(key)) updates[key] = data;
         for (const target of targets)
             for (const key of keys(target))
                 if (safe(key)) updates[key] = data;
