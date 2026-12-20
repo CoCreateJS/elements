@@ -21,6 +21,7 @@ export function createEngine(root = document, deps = {}) {
  const elements = new Map();
  const custom = new Map();
  const predicates = new Map();
+ const callbacks = new Map();
 
  const query = (source, selector, prefix) => deps.queryElements ? deps.queryElements({element:source,selector,prefix:`${prefix}-`}) : root.querySelectorAll(selector);
  const evaluate = (value, node, payload) => deps.evaluateAsync ? deps.evaluateAsync({executeAST:value,node,payload,sandbox:{$this:node}}) : value;
@@ -130,6 +131,8 @@ export function createEngine(root = document, deps = {}) {
    }else targets=options.query||params?query(source,options.query||params,plan.name):[source];
    const context=source===el?eventSource:source;
    const operations = await collectOperations(source,plan.name);
+   const callback=callbacks.get(plan.name);
+   if(callback&&isSourceActive())await callback({invocationId:event?.invocationId,event,target:event?.target??eventSource,element:source,name:plan.name,options,ops:current.ops});
    for (const target of targets) {
     if (!isSourceActive()) break;
     const pending = applyOperations(target,source,el,plan.name,current,context,payload,isSourceActive,operations);
@@ -149,7 +152,7 @@ export function createEngine(root = document, deps = {}) {
  }
  function cleanup(p){p.controller.abort();clearInterval(p.timer);p.io?.disconnect();p.mo?.disconnect();if(p.observerName)deps.observer?.uninit(p.observerName);}
  function dispose(el){const map=plans.get(el);if(!map)return;for(const p of map.values())cleanup(p);resize?.unobserve(el);plans.delete(el);elements.delete(el);}
- function register(name,events,callback){if(!name)return;if(callback!==undefined){if(typeof callback!=='function')throw new TypeError('Event predicate must be a function');predicates.set(name,callback);}if(events!==undefined)defaults[name]=events;if(custom.has(name))return;custom.set(name,custom.size);deps.actions?.init({name,endEvent:name+"End",callback:({element,params})=>{const p=plans.get(element)?.get(name);if(p)return run(element,p,params);}});}
+ function register(name,events,callback,executionCallback){if(!name)return;if(executionCallback!==undefined){if(typeof executionCallback!=='function')throw new TypeError('Event callback must be a function');callbacks.set(name,executionCallback);}if(callback!==undefined){if(typeof callback!=='function')throw new TypeError('Event predicate must be a function');predicates.set(name,callback);}if(events!==undefined)defaults[name]=events;if(custom.has(name))return;custom.set(name,custom.size);deps.actions?.init({name,endEvent:name+"End",callback:({element,params})=>{const p=plans.get(element)?.get(name);if(p)return run(element,p,params);}});}
  for(const name of Object.keys(defaults))register(name);
     const positions = new WeakMap();
     const measurements = new WeakMap();
@@ -205,7 +208,7 @@ export function createEngine(root = document, deps = {}) {
  function walk(el,fn){walkMany([el],fn);}
  let observerId=0;
  for(const el of root.querySelectorAll('[event]'))for(const name of el.getAttribute('event').split(','))register(name.trim());for(const el of root.querySelectorAll('*'))init(el);
- const observer=new MutationObserver(records=>{for(const r of records){if(r.type==='attributes'){const a=r.attributeName;if(a==='event'||custom.has(a)||(attributePrefix(a)!==undefined&&(a.includes('.')||(!a.endsWith('-is-visible')&&!a.endsWith('-if-value')))))init(r.target);}else{walkMany([...r.removedNodes].filter(node=>!node.isConnected),dispose);walkMany(r.addedNodes,init);}}});observer.observe(root,{subtree:true,childList:true,attributes:true});return {elements,run,init,dispose,setValue,initPrefix(name,events,callback){if(name&&typeof name==='object'){for(const [prefix,config] of Object.entries(name))register(prefix,config.events,config.callback);}else register(name,events,callback);for(const el of root.querySelectorAll('*'))init(el);},initElements(elements,name,events,callback){register(name,events,callback);for(const el of elements)init(el);},__updateElements(el,name,events,params){const plan=plans.get(el)?.get(name);if(plan)return run(el,plan,params);},__getNextValue(values,value,deactivate){if(deactivate)return "";const index=values.indexOf(value);return index===-1?values[0]:values[(index+1)%values.length];},getPlan(el,name){return plans.get(el)?.get(name);},disconnect(){observer.disconnect();resize?.disconnect();for(const el of elements.keys())dispose(el);}};
+ const observer=new MutationObserver(records=>{for(const r of records){if(r.type==='attributes'){const a=r.attributeName;if(a==='event'||custom.has(a)||(attributePrefix(a)!==undefined&&(a.includes('.')||(!a.endsWith('-is-visible')&&!a.endsWith('-if-value')))))init(r.target);}else{walkMany([...r.removedNodes].filter(node=>!node.isConnected),dispose);walkMany(r.addedNodes,init);}}});observer.observe(root,{subtree:true,childList:true,attributes:true});return {elements,run,init,dispose,setValue,initPrefix(name,events,callback){if(name&&typeof name==='object'){for(const [prefix,config] of Object.entries(name))register(prefix,config.events,config.callback,config.execute);}else register(name,events,callback);for(const el of root.querySelectorAll('*'))init(el);},initElements(elements,name,events,callback){register(name,events,callback);for(const el of elements)init(el);},__updateElements(el,name,events,params){const plan=plans.get(el)?.get(name);if(plan)return run(el,plan,params);},__getNextValue(values,value,deactivate){if(deactivate)return "";const index=values.indexOf(value);return index===-1?values[0]:values[(index+1)%values.length];},getPlan(el,name){return plans.get(el)?.get(name);},disconnect(){observer.disconnect();resize?.disconnect();for(const el of elements.keys())dispose(el);}};
 }
 
 export { on, once, off, emit };
