@@ -10,6 +10,7 @@
 import { evaluateAsync } from "@cocreate/evaluate";
 import { getData, queryElements, setData } from "@cocreate/utils";
 import actions from "./actions.js";
+import { scrollRegistrations } from "./scroll.js";
 import "./prototype/index.js";
 import observer from "@cocreate/observer";
 import { getAttribute } from "./prototype/getAttribute.js";
@@ -151,6 +152,7 @@ export function createEngine(root = document, deps = {}) {
  function dispose(el){const map=plans.get(el);if(!map)return;for(const p of map.values())cleanup(p);resize?.unobserve(el);plans.delete(el);elements.delete(el);}
  function register(name,events,callback){if(!name)return;if(callback!==undefined){if(typeof callback!=='function')throw new TypeError('Event predicate must be a function');predicates.set(name,callback);}if(events!==undefined)defaults[name]=events;if(custom.has(name))return;custom.set(name,custom.size);deps.actions?.init({name,endEvent:name+"End",callback:({element,params})=>{const p=plans.get(element)?.get(name);if(p)return run(element,p,params);}});}
  for(const name of Object.keys(defaults))register(name);
+ for(const [name,config] of Object.entries(scrollRegistrations()))register(name,config.events,config.callback);
  function attributePrefix(name){
   if(custom.has(name))return name;
   const dot=name.indexOf('.');
