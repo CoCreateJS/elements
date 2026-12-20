@@ -146,7 +146,7 @@ export function createEngine(root = document, deps = {}) {
   }
   const plan=plans.get(sourceElement)?.get(prefix)||compile(sourceElement,prefix);
   const operations = await collectOperations(sourceElement,prefix);
-  return applyOperations(targetElement,sourceElement,rootElement,prefix,plan,sourceElement,undefined,() => !plan.controller.signal.aborted,operations);
+  return applyOperations(targetElement,sourceElement,rootElement,prefix,plan,sourceElement,undefined,() => !plan.controller?.signal.aborted,operations);
  }
  function cleanup(p){p.controller.abort();clearInterval(p.timer);p.io?.disconnect();p.mo?.disconnect();if(p.observerName)deps.observer?.uninit(p.observerName);}
  function dispose(el){const map=plans.get(el);if(!map)return;for(const p of map.values())cleanup(p);resize?.unobserve(el);plans.delete(el);elements.delete(el);}
