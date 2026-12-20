@@ -105,6 +105,9 @@ export function createEngine(root = document, deps = {}) {
   }
  }
  async function run(el,plan,params,eventSource=el,payload,event){
+  const callback=callbacks.get(plan.name);
+  const invocationId=event?.invocationId??(callback?uid(8):undefined);
+  const eventTarget=event?.target??eventSource;
   const isActive = () => el.isConnected && !plan.controller.signal.aborted;
   if (!isActive()) return;
   const group=plan.options.group;
@@ -131,8 +134,7 @@ export function createEngine(root = document, deps = {}) {
    }else targets=options.query||params?query(source,options.query||params,plan.name):[source];
    const context=source===el?eventSource:source;
    const operations = await collectOperations(source,plan.name);
-   const callback=callbacks.get(plan.name);
-   if(callback&&isSourceActive())await callback({invocationId:event?.invocationId,event,target:event?.target??eventSource,element:source,name:plan.name,options,ops:current.ops});
+   if(callback&&isSourceActive())await callback({invocationId,event,target:eventTarget,element:source,name:plan.name,options,ops:current.ops});
    for (const target of targets) {
     if (!isSourceActive()) break;
     const pending = applyOperations(target,source,el,plan.name,current,context,payload,isSourceActive,operations);
