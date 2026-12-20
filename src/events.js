@@ -53,7 +53,7 @@ export function createEngine(root = document, deps = {}) {
   if(options.controls!==undefined)options.controls=[...new Set(options.controls.split(/\s+/).filter(Boolean))];
   return {name,options,ops,events:[...new Set([...(options.on?.split(',').map(x=>x.trim()).filter(Boolean)??(options.once!==undefined?[]:defaults[name]||[])),...(options.once?.split(',').map(x=>x.trim()).filter(Boolean)||[])])],once:new Set(options.once?.split(',').map(x=>x.trim()).filter(Boolean)||[])};
  }
- async function applyEntries(target,source,eventRoot,prefix,plan,op,rawValue,eventSource,isActive){
+ async function applyEntries(target,source,eventRoot,prefix,options,op,rawValue,eventSource,isActive){
   const [rawKey]=op;
   const entries=rawKey===null?Object.entries(rawValue||{}):[[rawKey,rawValue]];
   for(const [key,item] of entries){
@@ -62,21 +62,21 @@ export function createEngine(root = document, deps = {}) {
    let result;
    if(lower==='$insertadjacenthtml'||lower==='$insertadjacenttext'){
     const method=lower.endsWith('html')?'insertAdjacentHTML':'insertAdjacentText';
-    const contentSource=plan.options.element?query(source,plan.options.element,prefix)[0]:eventSource;
-    if(plan.options.value===undefined&&!contentSource)continue;
-    const selected=plan.options.value??contentSource?.getValue?.()??contentSource?.value??'';
+    const contentSource=options.element&&source?query(source,options.element,prefix)[0]:eventSource;
+    if(options.value===undefined&&!contentSource)continue;
+    const selected=options.value??contentSource?.getValue?.()??contentSource?.value??'';
     const insertContent = content => {
      if (isActive()) return insert(target,method,String(item).toLowerCase(),content??'');
     };
     result=selected?.then?selected.then(insertContent):insertContent(selected);
    }else if(lower==='$insertadjacentelement'){
-    const element=plan.options.element?query(source,plan.options.element,prefix)[0]:null;
+    const element=options.element&&source?query(source,options.element,prefix)[0]:null;
     if(element)result=target.insertAdjacentElement(item,element);
    }else result=setData({
     elements:[target],
     data:{[key]:item},
     cycle:true,
-    deactivate:source!==eventRoot,
+    deactivate:!!source&&source!==eventRoot,
     dispatch:target===eventSource&&["input","change"].includes(prefix)?true:undefined,
     isActive
    });
@@ -91,17 +91,37 @@ export function createEngine(root = document, deps = {}) {
   if(expression?.trim().startsWith('$') && !source.closest?.('[template]') && source.getAttribute(prefix+'-get-data')!=='false' && source.getAttribute('get-data')!=='false') operations.push([null,expression,true]);
   return operations;
  }
- async function applyOperations(target,source,eventRoot,prefix,plan,eventSource,payload,isActive,operations){
+ async function applyOperations(target,source,eventRoot,prefix,options,eventSource,payload,isActive,operations){
   for(const op of operations){
    if (!isActive()) return;
    const [rawKey,rawValue,ast]=op;
    const resolved = ast === "value" ? rawValue : ast || payload !== undefined || eventSource !== source
     ? evaluate(rawValue,eventSource,payload)
-    : deps.getAttribute && source.getAttribute(prefix+'.'+rawKey)===rawValue
-     ? deps.getAttribute(source,prefix+'.'+rawKey) : evaluate(rawValue,eventSource,payload);
+    : source && deps.getAttribute && source.getAttribute(prefix+'.'+rawKey)===rawValue
+     ? deps.getAttribute(source,prefix+'.'+rawKey) : !source && ast===false ? rawValue : evaluate(rawValue,eventSource,payload);
    const value = resolved?.then ? await resolved : resolved;
    if (!isActive()) return;
-   await applyEntries(target,source,eventRoot,prefix,plan,op,value,eventSource,isActive);
+   await applyEntries(target,source,eventRoot,prefix,options,op,value,eventSource,isActive);
+  }
+ }
+ async function execute(declaration,context={}){
+  const {name,options={},ops}=declaration||{};
+  if(typeof name!=='string'||!options||!Array.isArray(ops))throw new TypeError('Expected an event declaration with name, options, and normalized ops');
+  const source=context.source??declaration.element??null;
+  const eventRoot=context.eventRoot??source;
+  const eventSource=context.eventSource??source;
+  const payload=context.payload;
+  const params=context.params;
+  const isActive=context.isActive||(()=>true);
+  let targets;
+  if(options.controls!==undefined){
+   const doc=source?.ownerDocument||(root.nodeType===9?root:root.ownerDocument);
+   targets=options.controls.map(id=>doc?.getElementById(id)).filter(Boolean);
+  }else if(options.query||params)targets=query(source||root,options.query||params,name);
+  else targets=source?[source]:[];
+  for(const target of targets){
+   if(!isActive())break;
+   await applyOperations(target,source,eventRoot,name,options,eventSource,payload,isActive,ops);
   }
  }
  async function run(el,plan,params,eventSource=el,payload,event){
@@ -122,27 +142,14 @@ export function createEngine(root = document, deps = {}) {
     if(!el.isConnected||!source.isConnected){clearInterval(current.timer);current.timer=null;return;}
     run(el,plan,params,eventSource,payload);
    },+options['set-interval']);
-   let targets;
-   if(options.controls!==undefined){
-    targets=[];
-    const document=source.ownerDocument||root;
-    for(const id of options.controls){
-     const target=document.getElementById(id);
-     if(target)targets.push(target);
-    }
-   }else targets=options.query||params?query(source,options.query||params,plan.name):[source];
    const context=source===el?eventSource:source;
    const operations = await collectOperations(source,plan.name);
    if(callback&&isSourceActive()){
     try {
-     Promise.resolve(callback({event,target:eventTarget,element:source,name:plan.name,options,ops:current.ops})).catch(error=>console.error(error));
+     Promise.resolve(callback({event,target:eventTarget,element:source,name:plan.name,options,ops:operations})).catch(error=>console.error(error));
     } catch(error){console.error(error);}
    }
-   for (const target of targets) {
-    if (!isSourceActive()) break;
-    const pending = applyOperations(target,source,el,plan.name,current,context,payload,isSourceActive,operations);
-    if (pending) await pending;
-   }
+   await execute({name:plan.name,options,ops:operations},{source,eventRoot:el,eventSource:context,payload,params,isActive:isSourceActive});
   }
   if (isActive()) el.dispatchEvent(new CustomEvent(plan.name+'End',{detail:{}}));
  }
@@ -213,7 +220,7 @@ export function createEngine(root = document, deps = {}) {
  function walk(el,fn){walkMany([el],fn);}
  let observerId=0;
  for(const el of root.querySelectorAll('[event]'))for(const name of el.getAttribute('event').split(','))register(name.trim());for(const el of root.querySelectorAll('*'))init(el);
- const observer=new MutationObserver(records=>{for(const r of records){if(r.type==='attributes'){const a=r.attributeName;if(a==='event'||custom.has(a)||(attributePrefix(a)!==undefined&&(a.includes('.')||(!a.endsWith('-is-visible')&&!a.endsWith('-if-value')))))init(r.target);}else{walkMany([...r.removedNodes].filter(node=>!node.isConnected),dispose);walkMany(r.addedNodes,init);}}});observer.observe(root,{subtree:true,childList:true,attributes:true});return {elements,run,init,dispose,setValue,initPrefix(name,events,callback){if(name&&typeof name==='object'){for(const [prefix,config] of Object.entries(name))register(prefix,config.events,config.callback,config.execute);}else register(name,events,callback);for(const el of root.querySelectorAll('*'))init(el);},initElements(elements,name,events,callback){register(name,events,callback);for(const el of elements)init(el);},__updateElements(el,name,events,params){const plan=plans.get(el)?.get(name);if(plan)return run(el,plan,params);},__getNextValue(values,value,deactivate){if(deactivate)return "";const index=values.indexOf(value);return index===-1?values[0]:values[(index+1)%values.length];},getPlan(el,name){return plans.get(el)?.get(name);},disconnect(){observer.disconnect();resize?.disconnect();for(const el of elements.keys())dispose(el);}};
+ const observer=new MutationObserver(records=>{for(const r of records){if(r.type==='attributes'){const a=r.attributeName;if(a==='event'||custom.has(a)||(attributePrefix(a)!==undefined&&(a.includes('.')||(!a.endsWith('-is-visible')&&!a.endsWith('-if-value')))))init(r.target);}else{walkMany([...r.removedNodes].filter(node=>!node.isConnected),dispose);walkMany(r.addedNodes,init);}}});observer.observe(root,{subtree:true,childList:true,attributes:true});return {elements,run,execute,init,dispose,setValue,initPrefix(name,events,callback){if(name&&typeof name==='object'){for(const [prefix,config] of Object.entries(name))register(prefix,config.events,config.callback,config.execute);}else register(name,events,callback);for(const el of root.querySelectorAll('*'))init(el);},initElements(elements,name,events,callback){register(name,events,callback);for(const el of elements)init(el);},__updateElements(el,name,events,params){const plan=plans.get(el)?.get(name);if(plan)return run(el,plan,params);},__getNextValue(values,value,deactivate){if(deactivate)return "";const index=values.indexOf(value);return index===-1?values[0]:values[(index+1)%values.length];},getPlan(el,name){return plans.get(el)?.get(name);},disconnect(){observer.disconnect();resize?.disconnect();for(const el of elements.keys())dispose(el);}};
 }
 
 export { on, once, off, emit };
@@ -246,6 +253,9 @@ const CoCreateEvents = {
     },
     initPrefix(prefix, events, callback) {
         return engine.initPrefix(prefix, events, callback);
+    },
+    execute(declaration, context) {
+        return engine.execute(declaration, context);
     },
     initElements(elements, prefix, events = [], callback) {
         return engine.initElements(elements, prefix, events, callback);
