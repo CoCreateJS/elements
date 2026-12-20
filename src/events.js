@@ -47,6 +47,7 @@ export function createEngine(root = document, deps = {}) {
    if(a.name.startsWith(name+'-'))options[a.name.slice(name.length+1)]=a.value;
    else if(a.name===name||a.name.startsWith(name+'.'))ops.push([a.name,a.value]);
   }
+  if(options.controls!==undefined)options.controls=[...new Set(options.controls.split(/\s+/).filter(Boolean))];
   return {name,options,ops,events:[...new Set([...(options.on?.split(',').map(x=>x.trim()).filter(Boolean)??(options.once!==undefined?[]:defaults[name]||[])),...(options.once?.split(',').map(x=>x.trim()).filter(Boolean)||[])])],once:new Set(options.once?.split(',').map(x=>x.trim()).filter(Boolean)||[]),controller:new AbortController()};
  }
  async function applyEntries(target,source,eventRoot,prefix,plan,op,rawValue,eventSource,isActive){
@@ -116,9 +117,15 @@ export function createEngine(root = document, deps = {}) {
     if(!el.isConnected||!source.isConnected){clearInterval(current.timer);current.timer=null;return;}
     run(el,plan,params,eventSource,payload);
    },+options['set-interval']);
-   const targets=options.controls!==undefined
-    ? [...new Set(options.controls.split(',').map(id=>id.trim()).filter(Boolean))].map(id=>(source.ownerDocument||root).getElementById(id)).filter(Boolean)
-    : options.query||params?query(source,options.query||params,plan.name):[source];
+   let targets;
+   if(options.controls!==undefined){
+    targets=[];
+    const document=source.ownerDocument||root;
+    for(const id of options.controls){
+     const target=document.getElementById(id);
+     if(target)targets.push(target);
+    }
+   }else targets=options.query||params?query(source,options.query||params,plan.name):[source];
    const context=source===el?eventSource:source;
    const operations = await collectOperations(source,plan.name);
    for (const target of targets) {
