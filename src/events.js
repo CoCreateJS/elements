@@ -45,6 +45,7 @@ export function createEngine(root = document, deps = {}) {
  function compile(el,name){
   const options={}, ops=[];
   for(const a of el.attributes){
+   if(attributePrefix(a.name)!==name)continue;
    if(a.name.startsWith(name+'-'))options[a.name.slice(name.length+1)]=a.value;
    else if(a.name===name||a.name.startsWith(name+'.'))ops.push([a.name,a.value]);
   }
@@ -150,21 +151,22 @@ export function createEngine(root = document, deps = {}) {
  function dispose(el){const map=plans.get(el);if(!map)return;for(const p of map.values())cleanup(p);resize?.unobserve(el);plans.delete(el);elements.delete(el);}
  function register(name,events,callback){if(!name)return;if(callback!==undefined){if(typeof callback!=='function')throw new TypeError('Event predicate must be a function');predicates.set(name,callback);}if(events!==undefined)defaults[name]=events;if(custom.has(name))return;custom.set(name,custom.size);deps.actions?.init({name,endEvent:name+"End",callback:({element,params})=>{const p=plans.get(element)?.get(name);if(p)return run(element,p,params);}});}
  for(const name of Object.keys(defaults))register(name);
- function discover(attributes) {
-  const active = new Set();
-  for (const {name} of attributes) {
-   if (custom.has(name)) active.add(name);
-   for (let i = 1; i < name.length; i++) {
-    const delimiter = name[i];
-    if (delimiter !== '-' && delimiter !== '.') continue;
-    const prefix = name.slice(0,i);
-    if (!custom.has(prefix)) continue;
-    if (delimiter === '-' || name.length > i+1) {
-     active.add(prefix);
-    }
-   }
+ function attributePrefix(name){
+  if(custom.has(name))return name;
+  const dot=name.indexOf('.');
+  if(dot!==-1)return dot<name.length-1&&custom.has(name.slice(0,dot))?name.slice(0,dot):undefined;
+  for(let i=name.lastIndexOf('-');i>0;i=name.lastIndexOf('-',i-1)){
+   const prefix=name.slice(0,i);
+   if(custom.has(prefix))return prefix;
   }
-  return new Set([...active].sort((a,b) => custom.get(a) - custom.get(b)));
+ }
+ function discover(attributes){
+  const active=new Set();
+  for(const {name} of attributes){
+   const prefix=attributePrefix(name);
+   if(prefix!==undefined)active.add(prefix);
+  }
+  return new Set([...active].sort((a,b)=>custom.get(a)-custom.get(b)));
  }
  function init(el){if(!el.attributes)return;const old=plans.get(el);for(const name of (el.getAttribute('event')||'').split(',').map(x=>x.trim()).filter(Boolean))register(name);const active=discover(el.attributes);const names=new Set([...active,...(old?.keys()||[])]);for(const name of names){if(!active.has(name)){const stale=old?.get(name);if(stale){cleanup(stale);old.delete(name);if(!old.size){plans.delete(el);elements.delete(el);}if(![...old.values()].some(p=>p.events.includes('resize')))resize?.unobserve(el);}continue;}const p=compile(el,name);const previous=old?.get(name);const signature=JSON.stringify([p.options,p.ops,p.events]);if(previous?.signature===signature)continue;if(previous){cleanup(previous);if(previous.events.includes('resize')&&!p.events.includes('resize')&&![...old.values()].some(other=>other!==previous&&other.events.includes('resize')))resize?.unobserve(el);}p.signature=signature;let map=plans.get(el);if(!map)plans.set(el,map=new Map());map.set(name,p);for(const event of p.events){const consume=()=>{if(p.controller.signal.aborted||p.consumed?.has(event))return false;if(p.once.has(event))(p.consumed??=new Set()).add(event);return true;};if(event==='onload'){if(consume())run(el,p);continue;}if(event==='resize'){resize?.observe(el);continue;}if(event==='intersection'){if(typeof IntersectionObserver!=='function')continue;p.io=new IntersectionObserver(entries=>{for(const e of entries){const trigger=p.options.trigger||'both';if((trigger==='both'||(trigger==='visible')===e.isIntersecting)&&consume()){el.setAttribute(name+'-is-visible',String(e.isIntersecting));run(el,p);if(p.once.has(event))p.io.unobserve(el);}}},{root:p.options.root?root.querySelector(p.options.root):null,rootMargin:p.options['root-margin']||'0px',threshold:JSON.parse(p.options.threshold||'[0]')});p.io.observe(el);continue;}if(event==='observer'){const selector=p.options.selector||p.options.query;const types=(p.options.types|| (p.options['attribute-filter']?'attributes':'addedNodes')).split(',').map(x=>x.trim()).filter(Boolean);const attributeFilter=p.options['attribute-filter']?.split(',').map(x=>x.trim()).filter(Boolean);if(deps.observer){p.observerName=`CoCreateEventsV7:${name}:${++observerId}`;deps.observer.init({name:p.observerName,types,selector,attributeFilter,callback:mutation=>{if((!selector||mutation.target.matches?.(selector))&&root.contains?.(mutation.target)&&consume()){if(p.once.has(event))deps.observer.uninit(p.observerName);run(el,p);}}});}else{p.mo=new MutationObserver(records=>{if(records.some(r=>r.type==='attributes'?types.includes('attributes')&&(!selector||r.target.matches(selector)):types.includes('addedNodes')&&[...r.addedNodes].some(n=>n.nodeType===1&&(!selector||n.matches(selector)||n.querySelector(selector))))&&consume()){if(p.once.has(event))p.mo.disconnect();run(el,p);}});p.mo.observe(root,{subtree:true,childList:true,attributes:types.includes('attributes')||!!attributeFilter,...(attributeFilter?.length?{attributeFilter}:{})});}continue;}const eventTarget=p.options.target?root:el;let sharedListener;const release=()=>{eventTarget.removeEventListener(event,listener,!!p.options.target);if(sharedListener)off(event,sharedListener);};const listener=e=>{const origin=p.options.target?Array.from(query(el,p.options.target,name)).find(node=>node===e.target||node.contains?.(e.target)):el;if(!origin||p.consumed?.has(event))return;const selectionChanged=(origin.type==='checkbox'||origin.type==='radio')&&(p.checkedOrigin!==origin||p.checked!==origin.checked);if(e.detail?.skip===true&&p.prev===e.type&&['input','change'].includes(e.type)&&!selectionChanged){p.prev='';return;}if(p.prev===e.type&&['mouseover','mouseout'].includes(e.type))return;p.prev=e.type;p.checkedOrigin=origin;p.checked=origin.checked;if((el.getAttribute('actions')||'').includes(name))return;for(const [attr,method]of [['prevent-default','preventDefault'],['stop-propagation','stopPropagation'],['stop-immediate-propagation','stopImmediatePropagation']])if(attr in p.options&&p.options[attr]!=='false')e[method]();const predicate=predicates.get(name);if(predicate&&!predicate(e,origin,el))return;if(!consume())return;if(p.once.has(event))release();run(el,p,undefined,origin);};if(!p.options.target){sharedListener=payload=>{const predicate=predicates.get(name);if(predicate&&!predicate(payload,el,el))return;if(!consume())return;if(p.once.has(event))release();return run(el,p,undefined,el,payload);};on(event,sharedListener);p.controller.signal.addEventListener('abort',()=>off(event,sharedListener),{once:true});}eventTarget.addEventListener(event,listener,{signal:p.controller.signal,capture:!!p.options.target});}if(map.size)elements.set(el,Object.fromEntries([...map].map(([key,value])=>[key,{events:value.events}])));else elements.delete(el);}}
  function walkMany(nodes,fn){const stack=[];for(let i=nodes.length-1;i>=0;i--)stack.push(nodes[i]);while(stack.length){const node=stack.pop();if(node.nodeType!==1)continue;fn(node);for(let child=node.lastElementChild;child;child=child.previousElementSibling)stack.push(child);}}
