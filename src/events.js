@@ -8,7 +8,7 @@
  ********************************************************************************/
 
 import { evaluateAsync } from "@cocreate/evaluate";
-import { getData, queryElements, setData, uid } from "@cocreate/utils";
+import { getData, queryElements, setData } from "@cocreate/utils";
 import actions from "./actions.js";
 import "./prototype/index.js";
 import observer from "@cocreate/observer";
@@ -106,7 +106,6 @@ export function createEngine(root = document, deps = {}) {
  }
  async function run(el,plan,params,eventSource=el,payload,event){
   const callback=callbacks.get(plan.name);
-  const invocationId=callback?(event?(event.invocationId??=uid(8)):uid(8)):undefined;
   const eventTarget=event?.target??eventSource;
   const isActive = () => el.isConnected && !plan.controller.signal.aborted;
   if (!isActive()) return;
@@ -136,7 +135,7 @@ export function createEngine(root = document, deps = {}) {
    const operations = await collectOperations(source,plan.name);
    if(callback&&isSourceActive()){
     try {
-     Promise.resolve(callback({invocationId,event,target:eventTarget,element:source,name:plan.name,options,ops:current.ops})).catch(error=>console.error(error));
+     Promise.resolve(callback({event,target:eventTarget,element:source,name:plan.name,options,ops:current.ops})).catch(error=>console.error(error));
     } catch(error){console.error(error);}
    }
    for (const target of targets) {
