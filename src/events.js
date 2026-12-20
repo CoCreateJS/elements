@@ -10,7 +10,6 @@
 import { evaluateAsync } from "@cocreate/evaluate";
 import { getData, queryElements, setData } from "@cocreate/utils";
 import actions from "./actions.js";
-import { scrollRegistrations } from "./scroll.js";
 import "./prototype/index.js";
 import observer from "@cocreate/observer";
 import { getAttribute } from "./prototype/getAttribute.js";
@@ -152,7 +151,39 @@ export function createEngine(root = document, deps = {}) {
  function dispose(el){const map=plans.get(el);if(!map)return;for(const p of map.values())cleanup(p);resize?.unobserve(el);plans.delete(el);elements.delete(el);}
  function register(name,events,callback){if(!name)return;if(callback!==undefined){if(typeof callback!=='function')throw new TypeError('Event predicate must be a function');predicates.set(name,callback);}if(events!==undefined)defaults[name]=events;if(custom.has(name))return;custom.set(name,custom.size);deps.actions?.init({name,endEvent:name+"End",callback:({element,params})=>{const p=plans.get(element)?.get(name);if(p)return run(element,p,params);}});}
  for(const name of Object.keys(defaults))register(name);
- for(const [name,config] of Object.entries(scrollRegistrations()))register(name,config.events,config.callback);
+    const positions = new WeakMap();
+    const measurements = new WeakMap();
+
+    function getScrollState(event, target) {
+        if (!event || typeof event !== "object" || event.type !== "scroll") return {};
+        const element = target?.nodeType === 9 ? target.scrollingElement : target;
+        if (!element) return {};
+
+        const cached = measurements.get(event);
+        if (cached?.element === element) return cached.state;
+
+        const position = element.scrollTop;
+        const previous = positions.get(element) ?? position;
+        const top = position <= 3;
+        const bottom = position + element.clientHeight >= element.scrollHeight - 3;
+        const state = {
+            top,
+            bottom,
+            middle: !top && !bottom,
+            up: position < previous,
+            down: position > previous
+        };
+
+        positions.set(element, position);
+        measurements.set(event, { element, state });
+        queueMicrotask(() => measurements.delete(event));
+        return state;
+    }
+
+ register('scroll',['scroll']);
+ register('scroll-end',['scrollend']);
+ for(const direction of ['up','down','top','middle','bottom'])
+  register(`scroll-${direction}`,['scroll'],(event,target)=>getScrollState(event,target)[direction]);
  function attributePrefix(name){
   if(custom.has(name))return name;
   const dot=name.indexOf('.');
