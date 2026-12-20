@@ -176,7 +176,6 @@ export function createEngine(root = document, deps = {}) {
 
         positions.set(element, position);
         measurements.set(event, { element, state });
-        queueMicrotask(() => measurements.delete(event));
         return state;
     }
 
