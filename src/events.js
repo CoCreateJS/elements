@@ -104,6 +104,19 @@ export function createEngine(root = document, deps = {}) {
    await applyEntries(target,source,eventRoot,prefix,options,op,value,eventSource,isActive);
   }
  }
+ function resolveTargets(source,options,params,prefix){
+  if(options.controls!==undefined){
+   if(!Array.isArray(options.controls))throw new TypeError('Event controls must be an array');
+   const doc=source?.ownerDocument||(root.nodeType===9?root:root.ownerDocument);
+   const targets=[];
+   for(const id of options.controls){
+    const target=doc?.getElementById(id);
+    if(target)targets.push(target);
+   }
+   return targets;
+  }
+  return options.query||params?query(source||root,options.query||params,prefix):source?[source]:[];
+ }
  async function execute(declaration,context={}){
   const {name,options={},ops}=declaration||{};
   if(typeof name!=='string'||!options||!Array.isArray(ops))throw new TypeError('Expected an event declaration with name, options, and normalized ops');
@@ -113,12 +126,7 @@ export function createEngine(root = document, deps = {}) {
   const payload=context.payload;
   const params=context.params;
   const isActive=context.isActive||(()=>true);
-  let targets;
-  if(options.controls!==undefined){
-   const doc=source?.ownerDocument||(root.nodeType===9?root:root.ownerDocument);
-   targets=options.controls.map(id=>doc?.getElementById(id)).filter(Boolean);
-  }else if(options.query||params)targets=query(source||root,options.query||params,name);
-  else targets=source?[source]:[];
+  const targets=Object.hasOwn(context,'destinations')?context.destinations:resolveTargets(source,options,params,name);
   for(const target of targets){
    if(!isActive())break;
    await applyOperations(target,source,eventRoot,name,options,eventSource,payload,isActive,ops);
@@ -142,14 +150,16 @@ export function createEngine(root = document, deps = {}) {
     if(!el.isConnected||!source.isConnected){clearInterval(current.timer);current.timer=null;return;}
     run(el,plan,params,eventSource,payload);
    },+options['set-interval']);
+   const targets=resolveTargets(source,options,params,plan.name);
    const context=source===el?eventSource:source;
    const operations = await collectOperations(source,plan.name);
    if(callback&&isSourceActive()){
     try {
+     // Enriched ops and execute share this array; consumers should ordinarily treat it as read-only.
      Promise.resolve(callback({event,target:eventTarget,element:source,name:plan.name,options,ops:operations})).catch(error=>console.error(error));
     } catch(error){console.error(error);}
    }
-   await execute({name:plan.name,options,ops:operations},{source,eventRoot:el,eventSource:context,payload,params,isActive:isSourceActive});
+   await execute({name:plan.name,options,ops:operations},{source,eventRoot:el,eventSource:context,payload,params,isActive:isSourceActive,destinations:targets});
   }
   if (isActive()) el.dispatchEvent(new CustomEvent(plan.name+'End',{detail:{}}));
  }
@@ -160,7 +170,7 @@ export function createEngine(root = document, deps = {}) {
   }
   const plan=plans.get(sourceElement)?.get(prefix)||compile(sourceElement,prefix);
   const operations = await collectOperations(sourceElement,prefix);
-  return applyOperations(targetElement,sourceElement,rootElement,prefix,plan,sourceElement,undefined,() => !plan.controller?.signal.aborted,operations);
+  return applyOperations(targetElement,sourceElement,rootElement,prefix,plan.options,sourceElement,undefined,() => !plan.controller?.signal.aborted,operations);
  }
  function cleanup(p){p.controller.abort();clearInterval(p.timer);p.io?.disconnect();p.mo?.disconnect();if(p.observerName)deps.observer?.uninit(p.observerName);}
  function dispose(el){const map=plans.get(el);if(!map)return;for(const p of map.values())cleanup(p);resize?.unobserve(el);plans.delete(el);elements.delete(el);}
