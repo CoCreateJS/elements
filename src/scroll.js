@@ -28,7 +28,10 @@ export function scrollRegistrations() {
         return state;
     }
 
-    const registrations = { scroll: { events: ["scroll"] } };
+    const registrations = {
+        scroll: { events: ["scroll"] },
+        "scroll-end": { events: ["scrollend"] }
+    };
     for (const direction of ["up", "down", "top", "middle", "bottom"]) {
         registrations[`scroll-${direction}`] = {
             events: ["scroll"],
