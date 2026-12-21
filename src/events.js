@@ -123,8 +123,8 @@ export function createEngine(root = document, deps = {}) {
   return options.query||params?query(source||root,options.query||params,prefix):source?[source]:[];
  }
  async function execute(declaration,context={}){
-  const {name,options={},ops}=declaration||{};
-  if(typeof name!=='string'||!options||!Array.isArray(ops))throw new TypeError('Expected an event declaration with name, options, and normalized ops');
+  const {name,ops,...options}=declaration||{};
+  if(typeof name!=='string'||!Array.isArray(ops))throw new TypeError('Expected an event declaration with name and normalized ops');
   const source=context.source??declaration.element??null;
   const eventRoot=context.eventRoot??source;
   const eventSource=context.eventSource??source;
@@ -161,10 +161,10 @@ export function createEngine(root = document, deps = {}) {
    if(callback&&isSourceActive()){
     try {
      // Enriched ops and execute share this array; consumers should ordinarily treat it as read-only.
-     Promise.resolve(callback({event,target:eventTarget,element:source,name:plan.name,options,ops:operations})).catch(error=>console.error(error));
+     Promise.resolve(callback({...options,event,target:eventTarget,element:source,name:plan.name,ops:operations})).catch(error=>console.error(error));
     } catch(error){console.error(error);}
    }
-   await execute({name:plan.name,options,ops:operations},{source,eventRoot:el,eventSource:context,payload,params,isActive:isSourceActive,destinations:targets});
+   await execute({...options,name:plan.name,ops:operations},{source,eventRoot:el,eventSource:context,payload,params,isActive:isSourceActive,destinations:targets});
   }
   if (isActive()) el.dispatchEvent(new CustomEvent(plan.name+'End',{detail:{}}));
  }
