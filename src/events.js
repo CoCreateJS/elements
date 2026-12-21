@@ -133,9 +133,11 @@ export function createEngine(root = document, deps = {}) {
   const isActive=context.isActive||(()=>true);
   const targets=Object.hasOwn(context,'destinations')?context.destinations:resolveTargets(source,options,params,name);
   const declarations=[];
+  const collectedAssignments=context.assignments;
   for(const target of targets){
    if(!isActive())break;
    const assignments=await applyOperations(target,source,eventRoot,name,options,eventSource,payload,isActive,ops);
+   if(collectedAssignments)collectedAssignments.push(...assignments);
    if(target.id&&assignments.length)declarations.push({name,controls:[target.id],toggle:false,ops:assignments.map(({key,value})=>[key,value,"value"])});
   }
   return declarations;
@@ -161,10 +163,11 @@ export function createEngine(root = document, deps = {}) {
    const targets=resolveTargets(source,options,params,plan.name);
    const context=source===el?eventSource:source;
    const operations = await collectOperations(source,plan.name);
-   const declarations=await execute({...options,name:plan.name,ops:operations},{source,eventRoot:el,eventSource:context,payload,params,isActive:isSourceActive,destinations:targets});
+   const assignments=callback?[]:undefined;
+   const declarations=await execute({...options,name:plan.name,ops:operations},{source,eventRoot:el,eventSource:context,payload,params,isActive:isSourceActive,destinations:targets,assignments});
    if(callback){
     try {
-     Promise.resolve(callback({...options,name:plan.name,ops:operations},{event,target:eventTarget,element:source,declarations})).catch(error=>console.error(error));
+     Promise.resolve(callback({...options,name:plan.name,ops:operations},{event,target:eventTarget,element:source,declarations,assignments})).catch(error=>console.error(error));
     } catch(error){console.error(error);}
    }
   }
