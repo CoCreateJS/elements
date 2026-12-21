@@ -54,10 +54,11 @@ export function createEngine(root = document, deps = {}) {
   return {name,options,ops,events:[...new Set([...(options.on?.split(',').map(x=>x.trim()).filter(Boolean)??(options.once!==undefined?[]:defaults[name]||[])),...(options.once?.split(',').map(x=>x.trim()).filter(Boolean)||[])])],once:new Set(options.once?.split(',').map(x=>x.trim()).filter(Boolean)||[])};
  }
  async function applyEntries(target,source,eventRoot,prefix,options,op,rawValue,eventSource,isActive){
+  const assignments=[];
   const [rawKey]=op;
   const entries=rawKey===null?Object.entries(rawValue||{}):[[rawKey,rawValue]];
   for(const [key,item] of entries){
-   if (!isActive()) return;
+   if (!isActive()) return assignments;
    const lower=key.toLowerCase();
    let result;
    if(lower==='$insertadjacenthtml'||lower==='$insertadjacenttext'){
@@ -80,8 +81,10 @@ export function createEngine(root = document, deps = {}) {
     dispatch:target===eventSource&&["input","change"].includes(prefix)?true:undefined,
     isActive
    });
-   if(result?.then)await result;
+   const applied=result?.then?await result:result;
+   if(lower!=='$insertadjacenthtml'&&lower!=='$insertadjacenttext'&&lower!=='$insertadjacentelement'&&applied)assignments.push(...applied);
   }
+  return assignments;
  }
  async function collectOperations(source,prefix){
   const data = await getData({elements:[source],prefix,normalize:false});
