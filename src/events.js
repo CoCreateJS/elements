@@ -161,13 +161,12 @@ export function createEngine(root = document, deps = {}) {
    const targets=resolveTargets(source,options,params,plan.name);
    const context=source===el?eventSource:source;
    const operations = await collectOperations(source,plan.name);
-   if(callback&&isSourceActive()){
+   const declarations=await execute({...options,name:plan.name,ops:operations},{source,eventRoot:el,eventSource:context,payload,params,isActive:isSourceActive,destinations:targets});
+   if(callback&&declarations.length){
     try {
-     // Enriched ops and execute share this array; consumers should ordinarily treat it as read-only.
-     Promise.resolve(callback({...options,event,target:eventTarget,element:source,name:plan.name,ops:operations})).catch(error=>console.error(error));
+     Promise.resolve(callback({...options,event,target:eventTarget,element:source,name:plan.name,ops:operations,declarations})).catch(error=>console.error(error));
     } catch(error){console.error(error);}
    }
-   await execute({...options,name:plan.name,ops:operations},{source,eventRoot:el,eventSource:context,payload,params,isActive:isSourceActive,destinations:targets});
   }
   if (isActive()) el.dispatchEvent(new CustomEvent(plan.name+'End',{detail:{}}));
  }
