@@ -75,7 +75,7 @@ export function createEngine(root = document, deps = {}) {
    }else result=setData({
     elements:[target],
     data:{[key]:item},
-    cycle:true,
+    toggle:true,
     deactivate:!!source&&source!==eventRoot,
     dispatch:target===eventSource&&["input","change"].includes(prefix)?true:undefined,
     isActive
