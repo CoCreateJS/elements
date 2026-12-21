@@ -76,8 +76,8 @@ export function createEngine(root = document, deps = {}) {
     assignments.push(...await setData({
      elements:[target],
      data:{[key]:item},
-     toggle:true,
-     deactivate:!!source&&source!==eventRoot,
+     toggle:options.toggle!==false,
+     deactivate:options.toggle!==false&&!!source&&source!==eventRoot,
      dispatch:target===eventSource&&["input","change"].includes(prefix)?true:undefined,
      isActive
     }));
