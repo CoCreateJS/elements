@@ -73,16 +73,18 @@ export function createEngine(root = document, deps = {}) {
    }else if(lower==='$insertadjacentelement'){
     const element=options.element&&source?query(source,options.element,prefix)[0]:null;
     if(element)result=target.insertAdjacentElement(item,element);
-   }else result=setData({
-    elements:[target],
-    data:{[key]:item},
-    toggle:true,
-    deactivate:!!source&&source!==eventRoot,
-    dispatch:target===eventSource&&["input","change"].includes(prefix)?true:undefined,
-    isActive
-   });
-   const applied=result?.then?await result:result;
-   if(lower!=='$insertadjacenthtml'&&lower!=='$insertadjacenttext'&&lower!=='$insertadjacentelement'&&applied)assignments.push(...applied);
+   }else{
+    assignments.push(...await setData({
+     elements:[target],
+     data:{[key]:item},
+     toggle:true,
+     deactivate:!!source&&source!==eventRoot,
+     dispatch:target===eventSource&&["input","change"].includes(prefix)?true:undefined,
+     isActive
+    }));
+    continue;
+   }
+   if(result?.then)await result;
   }
   return assignments;
  }
