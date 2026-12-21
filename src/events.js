@@ -53,12 +53,11 @@ export function createEngine(root = document, deps = {}) {
   if(options.controls!==undefined)options.controls=[...new Set(options.controls.split(/\s+/).filter(Boolean))];
   return {name,options,ops,events:[...new Set([...(options.on?.split(',').map(x=>x.trim()).filter(Boolean)??(options.once!==undefined?[]:defaults[name]||[])),...(options.once?.split(',').map(x=>x.trim()).filter(Boolean)||[])])],once:new Set(options.once?.split(',').map(x=>x.trim()).filter(Boolean)||[])};
  }
- async function applyEntries(target,source,eventRoot,prefix,options,op,rawValue,eventSource,isActive){
-  const assignments=[];
+ async function applyEntries(target,source,eventRoot,prefix,options,op,rawValue,eventSource,isActive,assignments){
   const [rawKey]=op;
   const entries=rawKey===null?Object.entries(rawValue||{}):[[rawKey,rawValue]];
   for(const [key,item] of entries){
-   if (!isActive()) return assignments;
+   if (!isActive()) return;
    const lower=key.toLowerCase();
    let result;
    if(lower==='$insertadjacenthtml'||lower==='$insertadjacenttext'){
@@ -86,7 +85,6 @@ export function createEngine(root = document, deps = {}) {
    }
    if(result?.then)await result;
   }
-  return assignments;
  }
  async function collectOperations(source,prefix){
   const data = await getData({elements:[source],prefix,normalize:false});
@@ -107,7 +105,7 @@ export function createEngine(root = document, deps = {}) {
      ? deps.getAttribute(source,prefix+'.'+rawKey) : !source && ast===false ? rawValue : evaluate(rawValue,eventSource,payload);
    const value = resolved?.then ? await resolved : resolved;
    if (!isActive()) return assignments;
-   assignments.push(...await applyEntries(target,source,eventRoot,prefix,options,op,value,eventSource,isActive));
+   await applyEntries(target,source,eventRoot,prefix,options,op,value,eventSource,isActive,assignments);
   }
   return assignments;
  }
