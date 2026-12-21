@@ -164,7 +164,7 @@ export function createEngine(root = document, deps = {}) {
    const declarations=await execute({...options,name:plan.name,ops:operations},{source,eventRoot:el,eventSource:context,payload,params,isActive:isSourceActive,destinations:targets});
    if(callback){
     try {
-     Promise.resolve(callback({...options,event,target:eventTarget,element:source,name:plan.name,ops:operations,declarations})).catch(error=>console.error(error));
+     Promise.resolve(callback({...options,name:plan.name,ops:operations},{event,target:eventTarget,element:source,declarations})).catch(error=>console.error(error));
     } catch(error){console.error(error);}
    }
   }
