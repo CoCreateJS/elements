@@ -132,10 +132,13 @@ export function createEngine(root = document, deps = {}) {
   const params=context.params;
   const isActive=context.isActive||(()=>true);
   const targets=Object.hasOwn(context,'destinations')?context.destinations:resolveTargets(source,options,params,name);
+  const declarations=[];
   for(const target of targets){
    if(!isActive())break;
-   await applyOperations(target,source,eventRoot,name,options,eventSource,payload,isActive,ops);
+   const assignments=await applyOperations(target,source,eventRoot,name,options,eventSource,payload,isActive,ops);
+   if(target.id&&assignments.length)declarations.push({name,controls:[target.id],toggle:false,ops:assignments.map(({key,value})=>[key,value,"value"])});
   }
+  return declarations;
  }
  async function run(el,plan,params,eventSource=el,payload,event){
   const callback=callbacks.get(plan.name);
