@@ -95,17 +95,19 @@ export function createEngine(root = document, deps = {}) {
   return operations;
  }
  async function applyOperations(target,source,eventRoot,prefix,options,eventSource,payload,isActive,operations){
+  const assignments=[];
   for(const op of operations){
-   if (!isActive()) return;
+   if (!isActive()) return assignments;
    const [rawKey,rawValue,ast]=op;
    const resolved = ast === "value" ? rawValue : ast || payload !== undefined || eventSource !== source
     ? evaluate(rawValue,eventSource,payload)
     : source && deps.getAttribute && source.getAttribute(prefix+'.'+rawKey)===rawValue
      ? deps.getAttribute(source,prefix+'.'+rawKey) : !source && ast===false ? rawValue : evaluate(rawValue,eventSource,payload);
    const value = resolved?.then ? await resolved : resolved;
-   if (!isActive()) return;
-   await applyEntries(target,source,eventRoot,prefix,options,op,value,eventSource,isActive);
+   if (!isActive()) return assignments;
+   assignments.push(...await applyEntries(target,source,eventRoot,prefix,options,op,value,eventSource,isActive));
   }
+  return assignments;
  }
  function resolveTargets(source,options,params,prefix){
   if(options.controls!==undefined){
