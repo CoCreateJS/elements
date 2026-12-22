@@ -6,15 +6,15 @@ const attribute = "actions";
 const actionDefinitions = {};
 const pendingInvocations = new WeakMap();
 
-function getErrorTargets(element) {
+async function getErrorTargets(element) {
     const root = element.getRootNode();
-    return (element.getAttribute("aria-errormessage") || "")
+    return (await element.getAttributeAsync("aria-errormessage") || "")
         .trim().split(/\s+/).filter(Boolean)
         .map(id => root.getElementById?.(id)).filter(Boolean);
 }
 
-function setErrorMessage(element, message = "") {
-    const targets = getErrorTargets(element);
+async function setErrorMessage(element, message = "") {
+    const targets = await getErrorTargets(element);
     for (const target of targets) {
         target.setValue(message);
         target.hidden = !message;
@@ -103,7 +103,7 @@ function initEvent(element) {
     element.addEventListener("click", handleClick);
 }
 
-function handleClick(event) {
+async function handleClick(event) {
     const target = event.target.closest?.(`[${attribute}]`);
     if (target !== event.currentTarget) return;
 
@@ -113,11 +113,11 @@ function handleClick(event) {
         if (pattern.test(target.action)) return target.submit();
     }
 
-    if (target.getAttribute(`${attribute}-prevent-default`) !== "false") {
+    if (await target.getAttributeAsync(`${attribute}-prevent-default`) !== "false") {
         event.preventDefault();
     }
 
-    setErrorMessage(target);
+    await setErrorMessage(target);
 
     // Action selectors are parsed by queryElements, not the attribute AST.
     const source = target.attributes.getNamedItem(attribute)?.value || "";
@@ -148,12 +148,12 @@ function handleClick(event) {
     runAction(stagedActions, 0, target, invocation);
 }
 
-function finishChain(element, invocation, success, error) {
+async function finishChain(element, invocation, success, error) {
     if (invocation.settled) return;
     invocation.settled = true;
     if (!success) {
         invocation.disabledButton?.removeAttribute("disabled");
-        if (error?.message) setErrorMessage(element, error.message);
+        if (error?.message) await setErrorMessage(element, error.message);
     }
     element.dispatchEvent(new CustomEvent(success ? "actionsEnd" : "actionsAbort", {
         detail: { invocationId: invocation.invocationId, error }
@@ -419,20 +419,20 @@ function runLink(element) {
     if (!link) link = element.querySelector("[href], [target], [state_to]");
     if (!link || link.hasAttribute("download")) return;
 
-    run(link);
+    return run(link);
 }
 
-function run(link) {
+async function run(link) {
     /**
      * Completion handler called after a successful chain. It can be supplied through CoCreate.actions.href or replaced on the default exported API object; otherwise Actions uses its built-in href handler.
      *
  * @public
  * @environment client
  */
-    const href = link.getAttribute("href");
+    const href = await link.getAttributeAsync("href");
     if (!href) return;
 
-    const target = link.getAttribute("target");
+    const target = await link.getAttributeAsync("target");
     if (target && target !== "_self") {
         window.open(href, target);
         return;
