@@ -1,4 +1,4 @@
-import { getValueAttribute, transformValue, convertValue } from "@cocreate/utils";
+import { getValueAttributeAsync, transformValueAsync, convertValue } from "@cocreate/utils";
 import { valueGroup } from "./getValue.js";
 
 /**
@@ -7,26 +7,26 @@ import { valueGroup } from "./getValue.js";
  * @param {{ dataKey?: string, dispatch?: boolean }} [options]
  */
 if (!HTMLElement.prototype.setValue)
-    HTMLElement.prototype.setValue = function (value, options) {
-        setValue(this, value, options);
+    HTMLElement.prototype.setValue = async function (value, options) {
+        return await setValue(this, value, options);
     };
 if (!SVGElement.prototype.setValue)
-    SVGElement.prototype.setValue = function (value, options) {
-        setValue(this, value, options);
+    SVGElement.prototype.setValue = async function (value, options) {
+        return await setValue(this, value, options);
     };
 
-const setValue = (el, value, options = {}) => {
+const setValue = async (el, value, options = {}) => {
     const { dataKey, dispatch = true } = typeof options === "boolean" ? { dispatch: options } : options || {};
-    let bubbles = ![null, false, "false"].includes(getValueAttribute(el, "bubbles", "set-value"));
-    let valueDispatch = ![null, false, "false"].includes(getValueAttribute(el, "dispatch", "set-value"));
+    let bubbles = ![null, false, "false"].includes(await getValueAttributeAsync(el, "bubbles", "set-value"));
+    let valueDispatch = ![null, false, "false"].includes(await getValueAttributeAsync(el, "dispatch", "set-value"));
     if (valueDispatch || valueDispatch === "") {
         if (value === "$false" || value === undefined || value === null)
             return dispatchEvents(el, bubbles, dispatch);
     }
 
     if (value === null || value === undefined) return;
-    value = transformValue(el, value, "set-value");
-    value = convertValue(value, getValueAttribute(el, "type", "set-value") || "");
+    value = await transformValueAsync(el, value, "set-value");
+    value = convertValue(value, await getValueAttributeAsync(el, "type", "set-value") || "");
 
     if (typeof value === "object" && !el.hasAttribute("component")) {
         value = JSON.stringify(value, null, 2);
@@ -36,14 +36,14 @@ const setValue = (el, value, options = {}) => {
     if (!nativeValueElement && (
         el.hasAttribute("component") ||
         ((el.__cocreateEditor || el.hasAttribute("editor") ||
-            (el.hasAttribute("contenteditable") && el.getAttribute("contenteditable") !== "false")) &&
+            (el.hasAttribute("contenteditable") && await el.getAttributeAsync("contenteditable") !== "false")) &&
             el.tagName !== "IFRAME")
     )) {
         el.value = value;
         return dispatchEvents(el, bubbles, dispatch, value);
     }
 
-    if (["date", "time", "datetime", "datetime-local"].includes(el.getAttribute("type") || el.type)) {
+    if (["date", "time", "datetime", "datetime-local"].includes(await el.getAttributeAsync("type") || el.type)) {
         if (value) {
             const date = new Date(value);
             // If 'use-utc' is present, we shift the time forward by the timezone offset.
@@ -81,13 +81,13 @@ const setValue = (el, value, options = {}) => {
         }
     }
 
-    let valueType = getValueAttribute(el, "type", "set-value");
-    let prefix = getValueAttribute(el, "prefix", "set-value") || "";
+    let valueType = await getValueAttributeAsync(el, "type", "set-value");
+    let prefix = await getValueAttributeAsync(el, "prefix", "set-value") || "";
     if (prefix) value = el.hasAttribute("set-value-prefix")
         ? prefix + value
         : value.toString().replace(prefix, "");
 
-    let suffix = getValueAttribute(el, "suffix", "set-value") || "";
+    let suffix = await getValueAttributeAsync(el, "suffix", "set-value") || "";
     if (suffix) value = el.hasAttribute("set-value-suffix")
         ? value + suffix
         : value.toString().replace(suffix, "");
@@ -101,10 +101,10 @@ const setValue = (el, value, options = {}) => {
         if (el.type === "file") return;
 
         if (el.type == "checkbox") {
-            const inputs = valueGroup(el, dataKey);
+            const inputs = await valueGroup(el, dataKey);
 
             for (let i = 0; i < inputs.length; i++) {
-                let inputValue = inputs[i].getAttribute("value");
+                let inputValue = await inputs[i].getAttributeAsync("value");
                 if (inputs[i].value) {
                     if (value === true || value === false)
                         inputs[i].checked = value;
@@ -247,7 +247,7 @@ const setValue = (el, value, options = {}) => {
         }
     }
 
-    // if (el.getAttribute("contenteditable")) dispatchEvents(el, bubbles, dispatch);
+    // if (await el.getAttributeAsync("contenteditable")) dispatchEvents(el, bubbles, dispatch);
 
     if (el.tagName == "HEAD" || el.tagName == "BODY") {
         el.removeAttribute("array");

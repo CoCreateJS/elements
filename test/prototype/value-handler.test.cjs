@@ -21,6 +21,7 @@ async function setup() {
             this.eventDetails = [];
         }
         getAttribute(name) { return this.attributes.getNamedItem(name)?.value ?? null; }
+        async getAttributeAsync(name) { return this.getAttribute(name); }
         hasAttribute(name) { return this.getAttribute(name) !== null; }
         closest(selector) {
             if (selector === '[data-prefix]') return this.dataKeyBoundary;
@@ -45,10 +46,9 @@ async function setup() {
         return modules.get(name);
     };
     const handlers = await import(process.env.COCREATE_UTILS_VALUE_HANDLER);
-    const utils = new vm.SyntheticModule(['evaluateSync', 'evaluateAsync', ...Object.keys(handlers)], function () {
+    const utils = new vm.SyntheticModule(['default', ...Object.keys(handlers)], function () {
         for (const [name, value] of Object.entries(handlers)) this.setExport(name, value);
-        this.setExport('evaluateSync', ({ executeAST }) => executeAST);
-        this.setExport('evaluateAsync', async ({ executeAST }) => executeAST);
+        this.setExport('default', async ({ executeAST }) => executeAST);
     }, { context });
     const getter = load('getValue.js');
     await getter.link(() => utils);
@@ -63,26 +63,41 @@ async function setup() {
 test('getter transformations remain read-only', async () => {
     const Element = await setup();
     const el = new Element({ 'get-value-uppercase': '', 'get-value-replace': 'HELLO', 'get-value-replacement': 'HI' });
-    el.setValue('hello');
+    await el.setValue('hello');
     assert.equal(el.value, 'hello');
-    assert.equal(el.getValue(), 'HI');
+    assert.equal(await el.getValue(), 'HI');
 });
 
 test('setter transformations run before rendering and are not repeated by getters', async () => {
     const Element = await setup();
     const el = new Element({ 'set-value-replace': 'a', 'set-value-replacement': 'aa' });
-    el.setValue('a');
+    await el.setValue('a');
     assert.equal(el.value, 'aa');
-    assert.equal(el.getValue(), 'aa');
+    assert.equal(await el.getValue(), 'aa');
     assert.deepEqual(el.events, ['input', 'change']);
+});
+
+test('setter awaits async attribute values for transformations', async () => {
+    const Element = await setup();
+    const el = new Element({ 'set-value-uppercase': 'false' });
+    const getAttribute = el.getAttribute.bind(el);
+    el.getAttribute = name => name === 'set-value-uppercase' ? 'false' : getAttribute(name);
+    el.getAttributeAsync = async name => {
+        await Promise.resolve();
+        return name === 'set-value-uppercase' ? '' : getAttribute(name);
+    };
+
+    await el.setValue('hello');
+
+    assert.equal(el.value, 'HELLO');
 });
 
 test('setter supports case, regex, and Unicode encoding/decoding', async () => {
     const Element = await setup();
     const encoded = new Element({ 'set-value-uppercase': '', 'set-value-encode': 'base64' });
-    encoded.setValue('hello 密碼');
+    await encoded.setValue('hello 密碼');
     const decoded = new Element({ 'set-value-decode': 'base64' });
-    decoded.setValue(encoded.value);
+    await decoded.setValue(encoded.value);
     assert.equal(decoded.value, 'HELLO 密碼');
 });
 
@@ -94,8 +109,8 @@ test('component storage retains parsed objects and arrays', async () => {
         ['boolean', 'false', false]
     ]) {
         const el = new Element({ component: '', 'set-value-type': type }, 'DIV');
-        el.setValue(input);
-        assert.equal(JSON.stringify(el.getValue()), JSON.stringify(expected));
+        await el.setValue(input);
+        assert.equal(JSON.stringify(await el.getValue()), JSON.stringify(expected));
         assert.deepEqual(el.events, ['input', 'change']);
     }
 });
@@ -104,37 +119,37 @@ test('existing objects keep their identity in component storage', async () => {
     const Element = await setup();
     const value = { a: 1 };
     const el = new Element({ component: '', 'set-value-type': 'object', 'set-value-uppercase': '' }, 'DIV');
-    el.setValue(value);
-    assert.equal(el.getValue(), value);
+    await el.setValue(value);
+    assert.equal(await el.getValue(), value);
 });
 
 test('textarea serializes objects after setter transformations', async () => {
     const Element = await setup();
     const el = new Element({ 'set-value-decode': 'json', 'set-value-type': 'object' });
-    el.setValue('{"a":1}');
+    await el.setValue('{"a":1}');
     assert.equal(el.value, JSON.stringify({ a: 1 }, null, 2));
 });
 
 test('regex may return a non-string without subsequent string operations failing', async () => {
     const Element = await setup();
     const el = new Element({ component: '', 'set-value-split': ',', 'set-value-replace': 'a' }, 'DIV');
-    el.setValue('a,b');
-    assert.equal(JSON.stringify(el.getValue()), '["a","b"]');
+    await el.setValue('a,b');
+    assert.equal(JSON.stringify(await el.getValue()), '["a","b"]');
 });
 
 test('getter JSON decoding can precede object conversion', async () => {
     const Element = await setup();
     const el = new Element({ 'get-value-decode': 'json', 'get-value-type': 'object' });
     el.value = '{"a":1}';
-    assert.equal(JSON.stringify(el.getValue()), '{"a":1}');
+    assert.equal(JSON.stringify(await el.getValue()), '{"a":1}');
 });
 
 test('unscoped attributes transform both reads and writes', async () => {
     const Element = await setup();
     const el = new Element({ 'value-replace': 'a', 'value-replacement': 'aa' });
-    el.setValue('a');
+    await el.setValue('a');
     assert.equal(el.value, 'aa');
-    assert.equal(el.getValue(), 'aaa');
+    assert.equal(await el.getValue(), 'aaa');
 });
 
 test('scoped replacements override shared operations in either attribute order', async () => {
@@ -146,9 +161,9 @@ test('scoped replacements override shared operations in either attribute order',
     ];
     for (const attributes of [entries, [...entries].reverse()]) {
         const el = new Element(Object.fromEntries(attributes));
-        el.setValue('a');
+        await el.setValue('a');
         assert.equal(el.value, 'set');
-        assert.equal(el.getValue(), 'get');
+        assert.equal(await el.getValue(), 'get');
     }
 });
 
@@ -160,35 +175,35 @@ test('scoped false and empty values disable shared transformations', async () =>
         'set-value-replace': '', 'get-value-replace': 'false',
         'value-encode': 'base64', 'set-value-encode': 'false', 'get-value-encode': ''
     });
-    el.setValue('a');
+    await el.setValue('a');
     assert.equal(el.value, 'a');
-    assert.equal(el.getValue(), 'A');
+    assert.equal(await el.getValue(), 'A');
 });
 
 test('each option falls back independently to shared attributes', async () => {
     const Element = await setup();
     const el = new Element({ 'set-value-uppercase': '', 'value-replace': 'A', 'value-replacement': 'B' });
-    el.setValue('a');
+    await el.setValue('a');
     assert.equal(el.value, 'B');
 });
 
 test('shared and scoped type conversion applies before component storage', async () => {
     const Element = await setup();
     const shared = new Element({ component: '', 'value-type': 'object' }, 'DIV');
-    shared.setValue('{"a":1}');
-    assert.equal(JSON.stringify(shared.getValue()), '{"a":1}');
+    await shared.setValue('{"a":1}');
+    assert.equal(JSON.stringify(await shared.getValue()), '{"a":1}');
     const scoped = new Element({ component: '', 'value-type': 'object', 'set-value-type': 'array.$keys' }, 'DIV');
-    scoped.setValue('{"a":1}');
-    assert.equal(JSON.stringify(scoped.getValue()), '["a"]');
+    await scoped.setValue('{"a":1}');
+    assert.equal(JSON.stringify(await scoped.getValue()), '["a"]');
 });
 
 test('scoped getter type and prefixes override shared options', async () => {
     const Element = await setup();
     const el = new Element({ 'value-type': 'object', 'get-value-type': 'text', 'set-value-type': 'text',
         'value-prefix': 'shared:', 'get-value-prefix': 'get:', 'set-value-prefix': 'set:' });
-    el.setValue('hello');
+    await el.setValue('hello');
     assert.equal(el.value, 'set:hello');
-    assert.equal(el.getValue(), 'get:set:hello');
+    assert.equal(await el.getValue(), 'get:set:hello');
 });
 
 function option(Element, value, attributes = {}) {
@@ -205,7 +220,7 @@ test('single select preserves unset and reads boolean types from selected option
         ['false', { 'value-type': 'boolean' }, false], ['false', {}, 'false']
     ]) {
         select.selectedOptions = [option(Element, value, attributes)];
-        assert.equal(select.getValue(), expected);
+        assert.equal(await select.getValue(), expected);
     }
 });
 
@@ -218,20 +233,20 @@ test('multiple select preserves individually processed types and empty options',
         option(Element, '{"id":1}', { 'value-type': 'json' }),
         option(Element, 'hello', { 'get-value-uppercase': '' })
     ];
-    assert.equal(JSON.stringify(select.getValue()), JSON.stringify(['', false, { id: 1 }, 'HELLO']));
+    assert.equal(JSON.stringify(await select.getValue()), JSON.stringify(['', false, { id: 1 }, 'HELLO']));
 });
 
 test('select transformations still run after option transformations', async () => {
     const Element = await setup();
     const select = new Element({ 'get-value-prefix': '[', 'get-value-suffix': ']' }, 'SELECT');
     select.selectedOptions = [option(Element, 'hello', { 'get-value-uppercase': '' })];
-    assert.equal(select.getValue(), '[HELLO]');
+    assert.equal(await select.getValue(), '[HELLO]');
     const multiple = new Element({ multiple: '', 'value-prefix': '[', 'value-suffix': ']' }, 'SELECT');
     multiple.selectedOptions = select.selectedOptions;
-    assert.deepEqual(Array.from(multiple.getValue()), ['[HELLO]']);
+    assert.deepEqual(Array.from(await multiple.getValue()), ['[HELLO]']);
     const booleanSelect = new Element({ 'value-type': 'boolean' }, 'SELECT');
     booleanSelect.selectedOptions = [option(Element, 'false')];
-    assert.equal(booleanSelect.getValue(), false);
+    assert.equal(await booleanSelect.getValue(), false);
 });
 
 test('selects with no selected options return an empty string or array', async () => {
@@ -240,14 +255,14 @@ test('selects with no selected options return an empty string or array', async (
         const select = new Element(attributes, 'SELECT');
         select.selectedOptions = [];
         const expected = 'multiple' in attributes ? '[]' : '""';
-        assert.equal(JSON.stringify(select.getValue()), expected);
+        assert.equal(JSON.stringify(await select.getValue()), expected);
     }
 });
 
 test('explicit setter prefix and suffix build the rendered value', async () => {
     const Element = await setup();
     const el = new Element({'set-value-prefix':'/assets/images/providers/', 'set-value-suffix':'.svg'});
-    el.setValue('aws');
+    await el.setValue('aws');
     assert.equal(el.value, '/assets/images/providers/aws.svg');
 });
 
@@ -256,8 +271,8 @@ test('iframes honor explicit src and srcdoc setter paths', async () => {
     const srcFrame = new Element({ src: '' }, 'IFRAME');
     const srcdocFrame = new Element({ srcdoc: '' }, 'IFRAME');
 
-    srcFrame.setValue('/assets/files/preview.html');
-    srcdocFrame.setValue('<h1>Preview</h1>');
+    await srcFrame.setValue('/assets/files/preview.html');
+    await srcdocFrame.setValue('<h1>Preview</h1>');
 
     assert.equal(srcFrame.src, '/assets/files/preview.html');
     assert.equal(srcFrame.srcdoc, undefined);
@@ -268,14 +283,14 @@ test('iframes honor explicit src and srcdoc setter paths', async () => {
 test('shared affixes retain the existing get/set round trip', async () => {
     const Element = await setup();
     const el = new Element({'value-prefix':'[', 'value-suffix':']'});
-    el.setValue('[aws]');
+    await el.setValue('[aws]');
     assert.equal(el.value, 'aws');
-    assert.equal(el.getValue(), '[aws]');
+    assert.equal(await el.getValue(), '[aws]');
 });
 test('empty setter affixes override shared affixes', async () => {
     const Element = await setup();
     const el = new Element({'value-prefix':'[', 'value-suffix':']', 'set-value-prefix':'', 'set-value-suffix':''});
-    el.setValue('[aws]');
+    await el.setValue('[aws]');
     assert.equal(el.value, '[aws]');
 });
 
@@ -285,16 +300,16 @@ test('generic values prefer attributes then properties while explicit reads sele
     el.value = 'property';
     el.innerHTML = '<b>markup</b>';
     el.textContent = 'markup';
-    assert.equal(el.getValue(), '');
+    assert.equal(await el.getValue(), '');
     el.attributes.push({ name: 'get-value-type', value: 'textContent' });
-    assert.equal(el.getValue(), 'markup');
+    assert.equal(await el.getValue(), 'markup');
     el.attributes.getNamedItem = name => el.attributes.find(attr => attr.name === name);
     el.attributes.find(attr => attr.name === 'get-value-type').value = 'innerHTML';
     el.attributes.splice(0);
     el.value = '';
-    assert.equal(el.getValue(), '');
+    assert.equal(await el.getValue(), '');
     delete el.value;
-    assert.equal(el.getValue(), '<b>markup</b>');
+    assert.equal(await el.getValue(), '<b>markup</b>');
 });
 
 test('legacy positional value types remain compatible during migration', async () => {
@@ -303,7 +318,7 @@ test('legacy positional value types remain compatible during migration', async (
     el.value = 'property';
     el.innerHTML = '<b>markup</b>';
     el.textContent = 'markup';
-    assert.equal(el.getValue('textContent'), 'markup');
+    assert.equal(await el.getValue('textContent'), 'markup');
 });
 
 function groupRoot(elements = []) {
@@ -327,7 +342,7 @@ function groupedInput(Element, type, value, { attributes = {}, form = null, boun
     return element;
 }
 
-test('radio groups are scoped to their form and sync and async reads agree', async () => {
+test('radio groups are scoped to their form and async reads return the selection', async () => {
     const Element = await setup();
     const firstForm = groupRoot();
     const secondForm = groupRoot();
@@ -336,11 +351,11 @@ test('radio groups are scoped to their form and sync and async reads agree', asy
     const other = groupedInput(Element, 'radio', 'other', { attributes: { key: 'choice' }, form: secondForm, checked: true });
     firstForm.elements.push(first, selected);
     secondForm.elements.push(other);
-    assert.equal(first.getValue(), 'selected');
-    assert.equal(first.getValue({ dataKey: '' }), 'selected');
-    assert.equal(other.getValue(), 'other');
+    assert.equal(await first.getValue(), 'selected');
+    assert.equal(await first.getValue({ dataKey: '' }), 'selected');
+    assert.equal(await other.getValue(), 'other');
     selected.checked = false;
-    assert.equal(first.getValue(), undefined);
+    assert.equal(await first.getValue(), undefined);
 });
 
 test('dataKey radio and checkbox groups stay within their data-prefix container', async () => {
@@ -358,8 +373,8 @@ test('dataKey radio and checkbox groups stay within their data-prefix container'
     });
     profile.elements.push(first, selected);
     separateProfile.elements.push(separate);
-    assert.equal(first.getValue({ dataKey: 'profile' }), 'two');
-    assert.equal(separate.getValue({ dataKey: 'profile' }), 'other');
+    assert.equal(await first.getValue({ dataKey: 'profile' }), 'two');
+    assert.equal(await separate.getValue({ dataKey: 'profile' }), 'other');
 
     const checkboxA = groupedInput(Element, 'checkbox', 'alpha', {
         attributes: { 'profile-key': 'tags[]', value: 'alpha' }, boundary: profile, checked: true
@@ -368,11 +383,11 @@ test('dataKey radio and checkbox groups stay within their data-prefix container'
         attributes: { 'profile-key': 'tags[]', value: 'beta' }, boundary: profile
     });
     profile.elements.push(checkboxA, checkboxB);
-    assert.deepEqual(Array.from(checkboxA.getValue({ dataKey: 'profile' })), ['alpha']);
-    checkboxA.setValue(['beta'], { dataKey: 'profile' });
+    assert.deepEqual(Array.from(await checkboxA.getValue({ dataKey: 'profile' })), ['alpha']);
+    await checkboxA.setValue(['beta'], { dataKey: 'profile' });
     assert.equal(checkboxA.checked, false);
     assert.equal(checkboxB.checked, true);
-    assert.deepEqual(Array.from(checkboxA.getValue({ dataKey: 'profile' })), ['beta']);
+    assert.deepEqual(Array.from(await checkboxA.getValue({ dataKey: 'profile' })), ['beta']);
 });
 
 test('standalone and externally associated controls preserve group ownership', async () => {
@@ -386,12 +401,12 @@ test('standalone and externally associated controls preserve group ownership', a
     const unrelated = groupedInput(Element, 'checkbox', 'unrelated', { attributes: { key: 'external', value: 'unrelated' }, root: documentRoot, checked: true });
     documentRoot.elements.push(standaloneA, standaloneB, unrelated, external);
     form.elements.push(inside, external);
-    assert.deepEqual(Array.from(standaloneA.getValue()), ['a']);
-    assert.deepEqual(Array.from(inside.getValue()), ['inside']);
-    standaloneA.setValue('b');
+    assert.deepEqual(Array.from(await standaloneA.getValue()), ['a']);
+    assert.deepEqual(Array.from(await inside.getValue()), ['inside']);
+    await standaloneA.setValue('b');
     assert.equal(standaloneA.checked, false);
     assert.equal(standaloneB.checked, true);
-    inside.setValue('outside');
+    await inside.setValue('outside');
     assert.equal(inside.checked, false);
     assert.equal(external.checked, true);
     assert.equal(unrelated.checked, true);
@@ -400,24 +415,24 @@ test('standalone and externally associated controls preserve group ownership', a
 test('setValue dispatch options preserve skip flags and legacy boolean calls', async () => {
     const Element = await setup();
     const el = new Element();
-    el.setValue('default');
+    await el.setValue('default');
     assert.equal(el.eventDetails.at(-2).detail.skip, true);
     assert.equal(el.eventDetails.at(-1).detail.skip, true);
-    el.setValue('no-skip', { dispatch: false });
+    await el.setValue('no-skip', { dispatch: false });
     assert.equal(el.eventDetails.at(-2).detail.skip, false);
     assert.equal(el.eventDetails.at(-1).detail.skip, false);
-    el.setValue('legacy-true', true);
+    await el.setValue('legacy-true', true);
     assert.equal(el.eventDetails.at(-2).detail.skip, true);
-    el.setValue('legacy-false', false);
+    await el.setValue('legacy-false', false);
     assert.equal(el.eventDetails.at(-2).detail.skip, false);
 });
 
 test('component values stay on the element across repeated reads', async () => {
     const Element = await setup();
     const el = new Element({ component: '' }, 'DIV'), value = { source: 'stored' };
-    el.setValue(value);
+    await el.setValue(value);
     assert.equal(el.value, value);
-    assert.equal(el.getValue(), value);
+    assert.equal(await el.getValue(), value);
 });
 
 test('component and editor markers do not bypass native checkbox handling', async () => {
@@ -426,11 +441,11 @@ test('component and editor markers do not bypass native checkbox handling', asyn
         const el = new Element({ [marker]: '', value: 'yes' }, 'INPUT');
         el.type = 'checkbox';
         el.value = 'yes';
-        el.setValue(true);
+        await el.setValue(true);
         assert.equal(el.checked, true);
         assert.equal(el.value, 'yes');
-        el.setValue(false);
+        await el.setValue(false);
         assert.equal(el.checked, false);
-        assert.equal(el.getValue(), false);
+        assert.equal(await el.getValue(), false);
     }
 });
