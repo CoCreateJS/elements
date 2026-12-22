@@ -113,7 +113,7 @@ async function handleClick(event) {
         if (pattern.test(target.action)) return target.submit();
     }
 
-    if (await target.getAttributeAsync(`${attribute}-prevent-default`) !== "false") {
+    if (target.getAttribute(`${attribute}-prevent-default`) !== "false") {
         event.preventDefault();
     }
 
