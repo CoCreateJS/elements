@@ -79,6 +79,7 @@ class Element {
     }
     hasAttribute(key) { return key !== "getNamedItem" && Object.hasOwn(this.attributes, key); }
     getAttribute(key) { return this.hasAttribute(key) ? String(this.attributes[key]) : null; }
+    async getAttributeAsync(key) { return this.getAttribute(key); }
     setAttribute(key, value) { this.attributes[key] = String(value); }
     removeAttribute(key) { delete this.attributes[key]; }
     matches(selector) {

@@ -6,24 +6,26 @@ import { SocketClient as Socket } from "@cocreate/socket";
 
 const selector = "[data-prefix]";
 
-function resolvePrefix(element, prefix) {
-    prefix ??= element.getAttribute("data-prefix");
+async function resolvePrefix(element, prefix) {
+    prefix ??= await element.getAttributeAsync("data-prefix");
     if (typeof prefix === "string" && prefix.trim().startsWith("[")) {
         prefix = JSON.parse(prefix);
     }
     return prefix ?? "";
 }
 
-function fields(element, prefix, operation) {
+async function fields(element, prefix, operation) {
     const attribute = prefix ? prefix + "-key" : "key";
     const query = operation === "get" && prefix ? "*" : "[" + attribute + "]";
     const targets = new Set([element, ...Array.from(element.elements || []),
         ...element.querySelectorAll(query)]);
-    return [...targets].filter(field => {
+    const selected = [];
+    for (const field of targets) {
         const owner = field.closest(selector);
-        return field.getAttribute(operation + "-data") !== "false" &&
-            (owner ? owner === element : field.form === element);
-    });
+        if (await field.getAttributeAsync(operation + "-data") !== "false" &&
+            (owner ? owner === element : field.form === element)) selected.push(field);
+    }
+    return selected;
 }
 
 function safePath(path) {
@@ -35,10 +37,10 @@ function pathFor(name, key) {
 }
 
 async function readData(prefix) {
-    const prefixes = resolvePrefix(this, prefix);
+    const prefixes = await resolvePrefix(this, prefix);
     const flat = Object.create(null);
     for (const name of Array.isArray(prefixes) ? prefixes : [prefixes]) {
-        const value = await getData({ elements: fields(this, name, "get"),
+        const value = await getData({ elements: await fields(this, name, "get"),
             prefix: name, normalize: false });
         for (const [key, field] of Object.entries(value)) {
             const path = pathFor(name, key);
@@ -53,13 +55,13 @@ async function readData(prefix) {
 
 async function writeData(data, prefix) {
     if (!data || typeof data !== "object") return;
-    const prefixes = resolvePrefix(this, prefix);
+    const prefixes = await resolvePrefix(this, prefix);
     for (const name of Array.isArray(prefixes) ? prefixes : [prefixes]) {
         const attribute = name ? name + "-key" : "key";
-        for (const field of fields(this, name, "set")) {
-            const key = field.getAttribute(attribute);
+        for (const field of await fields(this, name, "set")) {
+            const key = await field.getAttributeAsync(attribute);
             if (!key || typeof field.setValue !== "function" || field.closest("[template]") ||
-                field.getAttribute(name ? name + "-set-data" : "set-data") === "false") continue;
+                await field.getAttributeAsync(name ? name + "-set-data" : "set-data") === "false") continue;
             const path = pathFor(name, key);
             if (!safePath(path)) continue;
             const value = key === "{}" ? (name ? data[name] : data) : getValueFromObject(data, path);

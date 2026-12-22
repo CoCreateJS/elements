@@ -6,10 +6,12 @@ function fixture() {
     const records = new Map(), messages = [], snapshots = [], applied = [];
     const attributes = new Map();
     const target = { id: "panel", getAttribute: key => attributes.get(key) ?? null,
+        getAttributeAsync: async key => attributes.get(key) ?? null,
         setAttribute: (key, value) => attributes.set(key, String(value)),
         removeAttribute: key => attributes.delete(key) };
     const source = { id: "trigger", hasAttribute: key => key === "state-controls",
-        getAttribute: key => key === "state-controls" ? "panel" : null, dispatchEvent() {} };
+        getAttribute: key => key === "state-controls" ? "panel" : null,
+        getAttributeAsync: async key => key === "state-controls" ? "panel" : null, dispatchEvent() {} };
     const win = new EventTarget();
     Object.assign(win, {
         sessionStorage: { getItem: key => records.get(key) ?? null, setItem: (key, value) => records.set(key, value) },
@@ -59,6 +61,7 @@ test("popstate restores session snapshot and republishes it", async () => {
     const event = new Event("popstate");
     Object.defineProperty(event, "state", { value: { sessionState: '{"panel":{"hidden":true}}', title: "Previous" } });
     f.win.dispatchEvent(event);
+    await new Promise(resolve => setImmediate(resolve));
     await Promise.resolve();
     assert.equal(f.records.get("state"), event.state.sessionState);
     assert.deepEqual({ ...f.applied.at(-1).data }, { hidden: true });
@@ -91,7 +94,7 @@ test("unset restores original attribute presence", async () => {
 test("controls take precedence over legacy state-to", async () => {
     const f = fixture();
     const original = f.source.getAttribute;
-    f.source.getAttribute = key => key === "state-to" ? "other" : original(key);
+    f.source.getAttributeAsync = async key => key === "state-to" ? "other" : original(key);
     await f.state.init();
     await f.state.activate(f.source);
     assert.deepEqual(Object.keys(JSON.parse(f.records.get("state"))), ["panel"]);

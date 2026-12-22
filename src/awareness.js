@@ -118,7 +118,7 @@ function resolveValue(element, response, binding, records, filtered = false) {
 async function deliverData(element, data, value, input = false) {
     if (typeof element.renderData === "function") return element.renderData(data);
     if (typeof element.setData === "function") return element.setData(data);
-    if (!input && value !== undefined) return element.setValue(value);
+    if (!input && value !== undefined) return await element.setValue(value);
 }
 
 async function receiveInput(event) {
@@ -141,7 +141,7 @@ function initializeInput(element) {
 }
 
 async function setValue(element, response, state, behavior = "read") {
-    if (disabled(element.getAttribute(behavior))) return;
+    if (disabled(await element.getAttributeAsync(behavior))) return;
     if (!state || !element.isConnected || element[stateKey] !== state ||
         response?.success !== true) return;
     const { binding } = state;
@@ -218,7 +218,7 @@ async function applyFilteredResponse(element, state, response, query, generation
     const append = !binding.uuid && query.index > 0 && state.responseGeneration === generation && !!state.response;
     subscribeBranches(element, state, response, append);
 
-    if (disabled(element.getAttribute(behavior))) return;
+    if (disabled(await element.getAttributeAsync(behavior))) return;
 
     const page = response.filter;
     if (!page) return;
@@ -295,7 +295,7 @@ async function reconcileFiltered(element, state, notification) {
     }
     if (element[stateKey] !== state || element.filter !== filter ||
         filter.generation !== generation || !element.isConnected ||
-        disabled(element.getAttribute("update"))) return;
+        disabled(await element.getAttributeAsync("update"))) return;
 
     const ordered = matches.sort((a, b) => positions[a.uuid] - positions[b.uuid]);
     const matching = new Set(ordered.map(record => record.uuid));
@@ -365,7 +365,7 @@ async function readFiltered(element, state, options) {
 
 // Coalesce ordinary public reads; explicit options and internal page/field
 // operations retain their existing execution semantics.
-function scheduleRead(element, state, options) {
+async function scheduleRead(element, state, options) {
     if (options !== undefined) return read(element, state, options);
     if (!state.scheduledRead) {
         state.scheduledRead = new Promise((resolve, reject) => {
@@ -380,7 +380,7 @@ function scheduleRead(element, state, options) {
 
 export async function read(element, state = element[stateKey], options, field) {
     if (!state || !element.isConnected || element[stateKey] !== state) return;
-    if (disabled(element.getAttribute("read"))) return;
+    if (disabled(await element.getAttributeAsync("read"))) return;
     const { binding } = state;
     if (!binding.filtered && !binding.isForm && binding.owner === element && element.filter?.elements.size) {
         initialize(element);
@@ -420,7 +420,8 @@ export async function read(element, state = element[stateKey], options, field) {
 }
 
 export async function save(element, state = element[stateKey]) {
-    if (!state || !element.isConnected || element[stateKey] !== state || disabled(element.getAttribute("save"))) return;
+    if (!state || !element.isConnected || element[stateKey] !== state ||
+        disabled(await element.getAttributeAsync("save"))) return;
     const { binding } = state;
     if (binding.filtered && !binding.uuid) return;
     const owner = binding.owner;
@@ -438,23 +439,32 @@ export async function save(element, state = element[stateKey]) {
     return saveData(element, state, ownerState);
 }
 
+async function snapshotsMatch(snapshots) {
+    for (const { target, state } of snapshots) {
+        if (!target.isConnected || target[stateKey] !== state ||
+            await target.getAttributeAsync("key") !== state.binding.key) return false;
+    }
+    return true;
+}
+
 async function saveData(element, state, ownerState) {
     const { binding } = state;
     const { data: initializedData, type, uuid, owner } = binding;
     const { filter: readFilter, ...data } = initializedData;
-    const targets = (binding.isForm ? fields(element) : [element]).filter(target => {
+    const targets = [];
+    for (const target of binding.isForm ? fields(element) : [element]) {
         const field = target[stateKey];
         const key = field?.binding.key;
-        return !disabled(target.getAttribute("save")) && key && (uuid || !key.startsWith("$")) &&
+        if (!disabled(await target.getAttributeAsync("save")) && key && (uuid || !key.startsWith("$")) &&
             key !== "$data" && !key.startsWith("$data.") && !key.startsWith("$data[") &&
             key !== "$" + type && !key.startsWith("$" + type + ".") && !key.startsWith("$" + type + "[") &&
-            !key.split(/[.\[\]]/).some(part => ["uuid", "__proto__", "constructor", "prototype"].includes(part));
-    });
+            !key.split(/[.\[\]]/).some(part => ["uuid", "__proto__", "constructor", "prototype"].includes(part)))
+            targets.push(target);
+    }
     const snapshots = targets.map(target => ({ target, state: target[stateKey] }));
     const values = await getData({ elements: targets, normalize: !uuid });
     if (element[stateKey] !== state || owner[stateKey] !== ownerState || !element.isConnected ||
-        snapshots.some(({ target, state }) => !target.isConnected || target[stateKey] !== state ||
-            target.getAttribute("key") !== state.binding.key) ||
+        !await snapshotsMatch(snapshots) ||
         !values) return;
     // Whole-document values may include their displayed UUID; the initialized
     // binding alone owns the target identity (including UUID assignment on create).
@@ -478,7 +488,7 @@ async function saveData(element, state, ownerState) {
     const response = await window.CoCreate.db.execute(data);
 
     if (!uuid && response?.success === true && owner.isConnected &&
-        owner[stateKey] === ownerState && owner.getAttribute(type) === "") {
+        owner[stateKey] === ownerState && await owner.getAttributeAsync(type) === "") {
         const created = response[type]?.[0]?.uuid;
         if (typeof created === "string" && created) {
             owner.setAttribute(type, created);
@@ -496,12 +506,12 @@ function report(error) {
     console.error("[CoCreateElements awareness]", error);
 }
 
-function realtime(event) {
+async function realtime(event) {
     if (event.detail?.skip || event.target !== event.currentTarget) return;
     const element = event.currentTarget;
     const state = element[stateKey];
-    if (!state || !enabled(element.getAttribute("realtime"))) return;
-    if (enabled(element.getAttribute("collaborative")) && state.binding.type === "object" && state.binding.uuid) return;
+    if (!state || !enabled(await element.getAttributeAsync("realtime"))) return;
+    if (enabled(await element.getAttributeAsync("collaborative")) && state.binding.type === "object" && state.binding.uuid) return;
     element.save()?.catch(report);
 }
 
@@ -580,7 +590,7 @@ function initializeBinding(element, binding) {
         Object.defineProperty(state, "data", { get: () => binding.data });
         state.branchEvents = new Set();
         state.branchListener = async response => {
-            if (element[stateKey] !== state || disabled(element.getAttribute("update")) || response?.success !== true ||
+            if (element[stateKey] !== state || disabled(await element.getAttributeAsync("update")) || response?.success !== true ||
                 !["create", "update", "delete"].some(operation => response.execute === `db.${binding.type}.${operation}`))
                 return;
             // Do not discard a load-more page when its branch changes in flight.
@@ -598,12 +608,12 @@ function initializeBinding(element, binding) {
     if (binding.owner === element && binding.uuid) {
         state.event = "awareness." + binding.uuid;
         state.listener = response => {
-            if (element[stateKey] !== state || disabled(element.getAttribute("update"))) return;
+            if (element[stateKey] !== state) return;
             state.revision++;
             if (binding.filtered) return state.branchListener(response);
             const task = (state.pendingDelivery || Promise.resolve()).then(async () => {
                 if (element[stateKey] !== state || !element.isConnected ||
-                    disabled(element.getAttribute("update"))) return;
+                    disabled(await element.getAttributeAsync("update"))) return;
                 await setValue(element, response, state, "update");
                 if (binding.isForm && element[stateKey] === state) {
                     const targets = fields(element).map(field => ({ field, state: field[stateKey] }));

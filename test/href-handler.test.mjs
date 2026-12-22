@@ -40,6 +40,7 @@ async function setup() {
             ownerDocument: document, parent, children: [],
             hasAttribute: name => Object.hasOwn(attributes, name),
             getAttribute: name => attributes[name] ?? null,
+            getAttributeAsync: async name => attributes[name] ?? null,
             matches: selector => selector.split(',').some(part => Object.hasOwn(attributes, part.trim().slice(1, -1))),
             closest(selector) { return this.matches(selector) ? this : parent?.closest(selector) || null; },
             querySelector(selector) { return this.children.find(child => child.matches(selector)) || null; }
@@ -67,7 +68,9 @@ test('delegation handles newly inserted links and preserves window targeting', a
     const f = await setup();
     const link = f.element({ href: '/next', target: '_window' });
     const icon = f.element({}, link);
-    assert.equal(f.document.click(icon).prevented, true);
+    const event = f.document.click(icon);
+    assert.equal(event.prevented, true);
+    await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(f.opened, [['/next', '_blank', 'location=yes,height=570,width=520,scrollbars=yes,status=yes']]);
 });
 
@@ -77,7 +80,7 @@ test('direct clicks defer action links to the chain href hook', async () => {
     const event = f.document.click(link);
     assert.equal(event.prevented, false);
     assert.equal(f.location.href, 'https://example.test/');
-    f.actions.href(link, { event });
+    await f.actions.href(link, { event });
     assert.equal(event.prevented, true);
     assert.equal(f.location.href, '/next');
 });
@@ -86,11 +89,11 @@ test('the chain hook resolves child links and leaves downloads alone', async () 
     const f = await setup();
     const button = f.element({ actions: 'save' });
     f.element({ href: '/next', target: 'preview' }, button);
-    f.actions.href(button);
+    await f.actions.href(button);
     assert.deepEqual(f.opened, [['/next', 'preview']]);
     const download = f.element({ href: '/file', download: '' });
     assert.equal(f.document.click(download).prevented, false);
-    f.actions.href(download);
+    await f.actions.href(download);
     assert.equal(f.location.href, 'https://example.test/');
 });
 
@@ -100,11 +103,12 @@ test('enable and disable actions update document state and complete their chains
     let completed = 0;
     f.definitions[0].callback({ element: button, end() { completed++; } });
     assert.equal(f.document.click(link).prevented, true);
-    f.actions.href(link);
+    await f.actions.href(link);
     assert.equal(f.location.href, 'https://example.test/');
     f.definitions[1].callback({ element: button, end() { completed++; } });
     assert.equal(completed, 2);
     f.document.click(link);
+    await new Promise(resolve => setImmediate(resolve));
     assert.equal(f.location.href, '/next');
 });
 
@@ -142,7 +146,9 @@ test('disabled navigation prevents default even for non-link clicks', async () =
 test('same URL and equivalent index.html do not navigate', async () => {
     const f = await setup();
     for (const href of ['/', '/index.html']) {
-        assert.equal(f.document.click(f.element({ href })).prevented, true);
+        const event = f.document.click(f.element({ href }));
+        assert.equal(event.prevented, true);
+        await new Promise(resolve => setImmediate(resolve));
         assert.equal(f.location.href, 'https://example.test/');
     }
 });

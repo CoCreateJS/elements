@@ -9,7 +9,7 @@ async function run(options = {}) {
     let clicked = 0, prevented = 0, queried = 0;
     const listeners = new Map();
     const form = { contains: () => true, addEventListener: (name, callback) => listeners.set(name, callback) };
-    const scope = { getAttribute: () => '#next' };
+    const scope = { async getAttributeAsync() { await Promise.resolve(); return '#next'; } };
     const target = {
         form: options.otherForm ? {} : form, hasAttribute: () => !options.noActions,
         matches: () => options.disabled || false,
@@ -42,6 +42,7 @@ async function run(options = {}) {
     }, { context }));
     await module.evaluate();
     listeners.get('keydown')(event);
+    await new Promise(resolve => setImmediate(resolve));
     return { clicked, prevented, queried };
 }
 test('an explicit query clicks its target once', async () => {
@@ -67,7 +68,7 @@ test('held Enter does not repeat or fall through to native submission',async()=>
 test('reset clears each eligible field once, awaits assignment and preserves resource identity', async () => {
     const calls = [];
     const field = (tagName, mode) => ({
-        tagName, getAttribute: name => name === 'reset' ? mode : null,
+        tagName, async getAttributeAsync(name) { return name === 'reset' ? mode : null; },
         async setValue(value, options) { await Promise.resolve(); calls.push([this, value, options?.dispatch ?? true]); }
     });
     const input = field('INPUT'), custom = field('DIV'), excluded = field('INPUT', 'false');

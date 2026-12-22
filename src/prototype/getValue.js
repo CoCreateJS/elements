@@ -16,7 +16,7 @@
  *
  ********************************************************************************/
 
-import { evaluateSync } from "@cocreate/evaluate";
+import evaluate from "@cocreate/evaluate";
 import { getValueAttribute, transformValue, parseJson, toBoolean, toArray } from "@cocreate/utils";
 
 if (!HTMLElement.prototype.getValue)
@@ -29,13 +29,13 @@ if (!SVGElement.prototype.getValue)
     };
 
 /**
- * Retrieves and processes the value from an HTML element synchronously.
+ * Retrieves and processes the value from an HTML element asynchronously.
  *
  * @param {HTMLElement} element - The HTML element to process for its value.
  * @param {{ dataKey?: string }} [options] - Optional namespace for a `{dataKey}-key` group.
  * @returns {any} - The processed value.
  */
-const getValue = (element, options = {}) => {
+const getValue = async (element, options = {}) => {
     const { dataKey } = options || {};
     let valueType = typeof options === "string" ? options : undefined;
     if (!valueType) {
@@ -43,20 +43,23 @@ const getValue = (element, options = {}) => {
     }
 
     const evaluateValue = getValueAttribute(element, "evaluate", "get-value", true) !== "false";
-    const readValueAttribute = () => evaluateValue
-        ? element.getAttribute("value")
+    const readValueAttribute = async () => evaluateValue
+        ? await element.getAttributeAsync("value")
         : element.attributes.getNamedItem("value")?.value;
-    let value = element.value || readValueAttribute() || "";
+    let value = element.value || await readValueAttribute() || "";
+
+    const contenteditable = await element.getAttributeAsync("contenteditable");
+    const typeAttribute = await element.getAttributeAsync("type");
 
     if (
         (!["INPUT", "TEXTAREA", "SELECT"].includes(element.tagName) && (
             element.hasAttribute("component") ||
             ((element.__cocreateEditor || element.hasAttribute("editor") ||
-                (element.hasAttribute("contenteditable") && element.getAttribute("contenteditable") !== "false")) &&
+                (element.hasAttribute("contenteditable") && contenteditable !== "false")) &&
                 "value" in element)
         )) ||
         element.type === "file" ||
-        element.getAttribute("type") === "file"
+        typeAttribute === "file"
     ) {
         return element.value;
     }
@@ -64,16 +67,16 @@ const getValue = (element, options = {}) => {
     let prefix = getValueAttribute(element, "prefix", "get-value") || "";
     let suffix = getValueAttribute(element, "suffix", "get-value") || "";
 
-    const elementType = element.getAttribute("type") || element.type;
+    const elementType = typeAttribute || element.type;
     const tagName = element.tagName.toUpperCase();
 
     switch (elementType) {
         case "checkbox":
-            value = handleCheckbox(element, prefix, suffix, valueType, dataKey);
+            value = await handleCheckbox(element, prefix, suffix, valueType, dataKey);
             break;
 
         case "radio": {
-            const selected = valueGroup(element, dataKey).find(input => input.checked);
+            const selected = (await valueGroup(element, dataKey)).find(input => input.checked);
             if (!selected) return undefined;
             value = selected.value;
             break;
@@ -103,7 +106,7 @@ const getValue = (element, options = {}) => {
         case "date":
         case "datetime":
         case "datetime-local":
-            value = handleDateTime(element, value, valueType);
+            value = await handleDateTime(element, value, valueType);
             break;
 
         default:
@@ -115,13 +118,13 @@ const getValue = (element, options = {}) => {
 
                 case "SELECT":
                     value = handleSelectedValues(element,
-                        Array.from(element.selectedOptions, option => getValue(option)),
+                        await Promise.all(Array.from(element.selectedOptions, option => getValue(option))),
                         prefix, suffix);
                     break;
 
                 case "TEXTAREA":
                     value = element.hasAttribute("value")
-                        ? readValueAttribute()
+                        ? await readValueAttribute()
                         : element.value;
                     break;
 
@@ -134,7 +137,7 @@ const getValue = (element, options = {}) => {
                     break;
 
                 default:
-                    value = handleElement(element, valueType, evaluateValue);
+                    value = await handleElement(element, valueType, evaluateValue);
                     break;
             }
             break;
@@ -146,7 +149,7 @@ const getValue = (element, options = {}) => {
 
     if (value) {
         if (evaluateValue) {
-            value = evaluateSync({ executeAST: value, node: element, exclude: ["$value"] });
+            value = await evaluate({ executeAST: value, node: element, exclude: ["$value"] });
         }
         value = transformValue(element, value, "get-value");
     }
@@ -166,23 +169,25 @@ const getValue = (element, options = {}) => {
 /**
  * Processes a checkbox or a group of checkboxes to determine their checked values.
  */
-export function valueGroup(element, dataKey) {
+export async function valueGroup(element, dataKey) {
     const attribute = dataKey ? dataKey + "-key" : "key";
-    const key = element.getAttribute(attribute);
+    const key = await element.getAttributeAsync(attribute);
     if (!key) return [element];
     const boundary = dataKey ? element.closest("[data-prefix]") : null;
     const root = boundary || element.form || element.getRootNode();
     const candidates = new Set([element, ...Array.from(root.elements || []),
         ...root.querySelectorAll("input")]);
-    return [...candidates].filter(input => input.type === element.type &&
-        input.getAttribute(attribute) === key &&
-        input.form === element.form &&
-        (!dataKey || input.closest("[data-prefix]") === boundary) &&
-        !input.closest("[template]"));
+    const selected = [];
+    for (const input of candidates) {
+        if (input.type === element.type && await input.getAttributeAsync(attribute) === key &&
+            input.form === element.form && (!dataKey || input.closest("[data-prefix]") === boundary) &&
+            !input.closest("[template]")) selected.push(input);
+    }
+    return selected;
 }
 
-const handleCheckbox = (element, prefix = "", suffix = "", valueType = "", dataKey) => {
-    const inputs = valueGroup(element, dataKey);
+const handleCheckbox = async (element, prefix = "", suffix = "", valueType = "", dataKey) => {
+    const inputs = await valueGroup(element, dataKey);
 
     if (inputs.length === 1) {
         if (valueType.startsWith("array"))
@@ -198,9 +203,9 @@ const handleCheckbox = (element, prefix = "", suffix = "", valueType = "", dataK
 /**
  * Handles and transforms a date/time value based on the specified valueType.
  */
-const handleDateTime = (element, value, valueType) => {
+const handleDateTime = async (element, value, valueType) => {
     if ((value === "" || value === null || value === undefined) && !element.hasAttribute("now")) return "";
-    const inputType = (element.getAttribute("type") || element.type || "").toLowerCase();
+    const inputType = (await element.getAttributeAsync("type") || element.type || "").toLowerCase();
     let date;
 
     if (value === "$now" || element.hasAttribute("now")) {
@@ -232,19 +237,13 @@ const handleDateTime = (element, value, valueType) => {
                 date.setHours(0, 0, 0, 0);
                 break;
             case "startOfWeek": {
-                const startWkOff = parseInt(
-                    element.getAttribute("week-start-day") || 0,
-                    10
-                );
+                const startWkOff = parseInt(await element.getAttributeAsync("week-start-day") || 0, 10);
                 date.setDate(date.getDate() - date.getDay() + startWkOff);
                 date.setHours(0, 0, 0, 0);
                 break;
             }
             case "endOfWeek": {
-                const endWkOff = parseInt(
-                    element.getAttribute("week-start-day") || 0,
-                    10
-                );
+                const endWkOff = parseInt(await element.getAttributeAsync("week-start-day") || 0, 10);
                 date.setDate(date.getDate() - date.getDay() + 6 + endWkOff);
                 date.setHours(23, 59, 59, 999);
                 break;
@@ -267,28 +266,27 @@ const handleDateTime = (element, value, valueType) => {
                 break;
         }
 
-        const getVal = (attr) =>
-            parseInt(element.getAttribute(attr) || "0", 10);
+        const getVal = async attr => parseInt(await element.getAttributeAsync(attr) || "0", 10);
 
-        const addYears = getVal("add-years") - getVal("subtract-years");
+        const addYears = await getVal("add-years") - await getVal("subtract-years");
         if (addYears) date.setFullYear(date.getFullYear() + addYears);
 
-        const addMonths = getVal("add-months") - getVal("subtract-months");
+        const addMonths = await getVal("add-months") - await getVal("subtract-months");
         if (addMonths) date.setMonth(date.getMonth() + addMonths);
 
-        const addWeeks = getVal("add-weeks") - getVal("subtract-weeks");
+        const addWeeks = await getVal("add-weeks") - await getVal("subtract-weeks");
         if (addWeeks) date.setDate(date.getDate() + addWeeks * 7);
 
-        const addDays = getVal("add-days") - getVal("subtract-days");
+        const addDays = await getVal("add-days") - await getVal("subtract-days");
         if (addDays) date.setDate(date.getDate() + addDays);
 
-        const addHours = getVal("add-hours") - getVal("subtract-hours");
+        const addHours = await getVal("add-hours") - await getVal("subtract-hours");
         if (addHours) date.setHours(date.getHours() + addHours);
 
-        const addMinutes = getVal("add-minutes") - getVal("subtract-minutes");
+        const addMinutes = await getVal("add-minutes") - await getVal("subtract-minutes");
         if (addMinutes) date.setMinutes(date.getMinutes() + addMinutes);
 
-        const addSeconds = getVal("add-seconds") - getVal("subtract-seconds");
+        const addSeconds = await getVal("add-seconds") - await getVal("subtract-seconds");
         if (addSeconds) date.setSeconds(date.getSeconds() + addSeconds);
 
         switch (valueType) {
@@ -324,7 +322,7 @@ const handleDateTime = (element, value, valueType) => {
                 const diffMs = date.getTime() - Date.now();
                 let totalSeconds = Math.floor(Math.abs(diffMs) / 1000);
 
-                const unitsAttr = element.getAttribute("time-to-units") || "years,months,days,hours,minutes,seconds";
+                const unitsAttr = await element.getAttributeAsync("time-to-units") || "years,months,days,hours,minutes,seconds";
                 const requestedUnits = unitsAttr.split(',').map(u => u.trim().toLowerCase());
 
                 const result = {};
@@ -356,7 +354,7 @@ const handleDateTime = (element, value, valueType) => {
                 const diffMs = Date.now() - date.getTime();
                 const absSecs = Math.floor(Math.abs(diffMs) / 1000);
 
-                const limitAttr = element.getAttribute("time-ago-limit");
+                const limitAttr = await element.getAttributeAsync("time-ago-limit");
                 if (limitAttr) {
                     const match = limitAttr.match(/^(\d+)([a-z]+)$/i);
                     if (match) {
@@ -377,7 +375,7 @@ const handleDateTime = (element, value, valueType) => {
                         const limitInSeconds = amount * multiplier;
 
                         if (absSecs > limitInSeconds) {
-                            const locale = element.getAttribute("locale") || "en-US";
+                            const locale = await element.getAttributeAsync("locale") || "en-US";
                             return date.toLocaleString(locale);
                         }
                     }
@@ -400,7 +398,7 @@ const handleDateTime = (element, value, valueType) => {
                 return Math.floor(date.getTime() / 1000);
 
             case "toLocaleString": {
-                const locale = element.getAttribute("locale") || "en-US";
+                const locale = await element.getAttributeAsync("locale") || "en-US";
                 return date.toLocaleString(locale);
             }
 
@@ -445,7 +443,7 @@ const readFrame = (element) => {
     return declaration + doc.documentElement.outerHTML;
 };
 
-const handleElement = (element, valueType, evaluateValue) => {
+const handleElement = async (element, valueType, evaluateValue) => {
     const readDOM = [
         "text", "innerText", "textContent", "innerHTML", "outerHTML", "element", "node"
     ].includes(valueType);
@@ -455,7 +453,7 @@ const handleElement = (element, valueType, evaluateValue) => {
     if (!readDOM) {
         if (element.hasAttribute("value")) {
             return evaluateValue
-                ? element.getAttribute("value")
+                ? await element.getAttributeAsync("value")
                 : element.attributes.getNamedItem("value")?.value;
         }
         if ("value" in element) return element.value;

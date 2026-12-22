@@ -31,6 +31,7 @@ function fixture(prefix = '') {
         nodeType: 1,
         elements: [],
         getAttribute: name => attributes[name] ?? null,
+        getAttributeAsync: async name => attributes[name] ?? null,
         hasAttribute: name => Object.hasOwn(attributes, name),
         querySelectorAll: () => form.elements,
         closest: selector => selector === '[data-prefix]' && Object.hasOwn(attributes, 'data-prefix') ? form : null
@@ -39,6 +40,8 @@ function fixture(prefix = '') {
         const attrs = { ...(key === null ? {} : { key }), ...extra };
         const node = {
             tagName: 'INPUT',
+            getAttribute: name => attrs[name] ?? null,
+            getAttributeAsync: async name => attrs[name] ?? null,
             attributes: Object.entries(attrs).map(([name, value]) => ({ name, value })),
             form: owner,
             getAttribute: name => attrs[name] ?? null,

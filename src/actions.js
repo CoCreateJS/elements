@@ -16,7 +16,7 @@ async function getErrorTargets(element) {
 async function setErrorMessage(element, message = "") {
     const targets = await getErrorTargets(element);
     for (const target of targets) {
-        target.setValue(message);
+        await target.setValue(message);
         target.hidden = !message;
     }
     if (element.hasAttribute("aria-errormessage")) {

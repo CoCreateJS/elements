@@ -14,7 +14,7 @@ function init(form) {
     });
 }
 
-function handleEnter(event) {
+async function handleEnter(event) {
     if (event.key !== "Enter" || event.defaultPrevented || event.isComposing ||
         event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
 
@@ -34,7 +34,7 @@ function handleEnter(event) {
     // when its target is disabled, missing, or the key is being held down.
     event.preventDefault();
     if (event.repeat) return;
-    const selector = source.getAttribute("submit-query");
+    const selector = await source.getAttributeAsync("submit-query");
     if (!selector?.trim()) return;
     const targets = queryElements({ element: source, selector });
     if (targets.length !== 1) return;
@@ -55,7 +55,7 @@ async function reset(action) {
     const elements = new Set([...form.elements, ...form.querySelectorAll("[key]")]);
     for (const element of elements) {
         if (["BUTTON", "FIELDSET"].includes(element.tagName)) continue;
-        const resetMode = element.getAttribute("reset");
+        const resetMode = await element.getAttributeAsync("reset");
         if (resetMode === "false") continue;
         await element.setValue("");
     }

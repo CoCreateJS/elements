@@ -24,14 +24,15 @@ function open(target, event) {
     if (!target) return;
     const doc = target.ownerDocument || document;
     if (doc.link?.islink === "false" || doc.link?.islink === false) return;
-    if (!target.getAttribute("href")) return;
+    if (!target.hasAttribute("href")) return;
     event?.preventDefault();
-    openLink(target);
+    return openLink(target);
 }
 
-function openLink(link) {
-    const href = link.getAttribute("href");
-    const target = link.getAttribute("target");
+async function openLink(link) {
+    const href = await link.getAttributeAsync("href");
+    const target = await link.getAttributeAsync("target");
+    if (!href) return;
 
     if (!target || target === "_self") {
         const currentUrl = new URL(location.href);

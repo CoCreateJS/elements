@@ -29,6 +29,7 @@ class Element {
     }
     hasAttribute(name) { return Object.hasOwn(this.values, name); }
     getAttribute(name) { return this.hasAttribute(name) ? String(this.values[name]) : null; }
+    async getAttributeAsync(name) { return this.getAttribute(name); }
     setAttribute(name, value) { this.values[name] = String(value); if (name === "id") this.id = String(value); }
     removeAttribute(name) { delete this.values[name]; }
     matches(selector) {

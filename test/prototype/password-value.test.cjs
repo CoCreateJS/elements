@@ -45,7 +45,7 @@ for (const [name, incoming, expected] of [
 ]) {
     test(`password setValue handles ${name} and completes event dispatch`, async () => {
         const element = await setup();
-        element.setValue(incoming);
+        await element.setValue(incoming);
         assert.equal(element.value, expected);
         assert.ok(element.events.includes('input'));
         assert.ok(element.events.includes('change'));

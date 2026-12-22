@@ -18,10 +18,12 @@ export function createState({ root = document, window: win = root.defaultView,
     const options = { signal: controller.signal };
     const listeners = new WeakSet();
     const originals = new WeakMap();
-    const eligible = element => !element.closest?.("[template]") && element.getAttribute?.("state-set-data") !== "false" && element.getAttribute?.("set-data") !== "false";
+    const eligible = async element => !element.closest?.("[template]") &&
+        await element.getAttributeAsync("state-set-data") !== "false" &&
+        await element.getAttributeAsync("set-data") !== "false";
     let observer, initialized = false;
     const readers = () => root.querySelectorAll("[state-id], [id]");
-    const keys = element => ids(element.getAttribute("state-id") || element.id).filter(safe);
+    const keys = async element => ids(await element.getAttributeAsync("state-id") || element.id).filter(safe);
     const snapshot = () => ({
         sessionState: JSON.stringify(read(storage)),
         title: root.title, url: win.location.href
@@ -37,8 +39,8 @@ export function createState({ root = document, window: win = root.defaultView,
     async function restore(elements = readers(), changed) {
         const state = read(storage);
         for (const element of elements) {
-            if (!eligible(element)) continue;
-            const names = keys(element);
+            if (!await eligible(element)) continue;
+            const names = await keys(element);
             if (changed && !names.some(key => changed.has(key))) continue;
             const data = Object.assign(Object.create(null), ...names.filter(key => Object.hasOwn(state, key)).map(key => state[key]));
             let previous = originals.get(element);
@@ -54,7 +56,7 @@ export function createState({ root = document, window: win = root.defaultView,
                 // Ordinary attributes can be restored to their original presence/value.
                 // Property and method operations require a separate reversal contract.
                 if (!key.startsWith("$") && !previous.has(key) && element.getAttribute)
-                    previous.set(key, element.getAttribute(key));
+                    previous.set(key, await element.getAttributeAsync(key));
             }
             if (Object.keys(data).length) await apply({ elements: [element], data });
         }
@@ -86,22 +88,24 @@ export function createState({ root = document, window: win = root.defaultView,
             return;
         }
         if (!Object.keys(data).length) return;
-        const legacy = !source.hasAttribute("state-controls") && !source.hasAttribute("state-query") ? ids(source.getAttribute("state-to")) : [];
-        const targets = source.hasAttribute("state-controls")
-            ? ids(source.getAttribute("state-controls")).map(id => root.getElementById(id)).filter(Boolean)
-            : source.hasAttribute("state-query")
+        const hasControls = source.hasAttribute("state-controls");
+        const hasQuery = source.hasAttribute("state-query");
+        const legacy = !hasControls && !hasQuery ? ids(await source.getAttributeAsync("state-to")) : [];
+        const targets = hasControls
+            ? ids(await source.getAttributeAsync("state-controls")).map(id => root.getElementById(id)).filter(Boolean)
+            : hasQuery
                 ? query({ element: source, prefix: "state-" })
                 : legacy.length ? [] : [source];
         const updates = Object.create(null);
         for (const key of legacy) if (safe(key)) updates[key] = data;
         for (const target of targets)
-            if (eligible(target)) for (const key of keys(target))
+            if (await eligible(target)) for (const key of await keys(target))
                 if (safe(key)) updates[key] = data;
         // Targets without a stable identity can be updated but cannot be restored.
         if (Object.keys(updates).length)
-            await write(updates, { title: source.getAttribute("state-title") || root.title, replace: true });
+            await write(updates, { title: await source.getAttributeAsync("state-title") || root.title, replace: true });
         for (const target of targets)
-            if (eligible(target) && !keys(target).length) await apply({ elements: [target], data });
+            if (await eligible(target) && !(await keys(target)).length) await apply({ elements: [target], data });
         source.dispatchEvent(new win.CustomEvent("stateEnd"));
     }
     async function pop(event) {
@@ -111,16 +115,16 @@ export function createState({ root = document, window: win = root.defaultView,
         void sync();
         await restore();
     }
-    function listen(source) {
+    async function listen(source) {
         if (listeners.has(source) || source.closest?.("[template]")) return;
         listeners.add(source);
-        for (const event of ids(source.getAttribute("state-on") || "click"))
+        for (const event of ids(await source.getAttributeAsync("state-on") || "click"))
             source.addEventListener(event, () => activate(source).catch(console.error), options);
     }
     function discover(source) {
         if (source.hasAttribute?.("state") || source.hasAttribute?.("state-key") ||
             Array.from(source.attributes || []).some(attribute => attribute.name.startsWith("state.")))
-            listen(source);
+            return listen(source);
     }
     async function init() {
         if (initialized) return;
@@ -135,7 +139,7 @@ export function createState({ root = document, window: win = root.defaultView,
         root.addEventListener?.("visibilitychange", syncVisible, options);
         win.matchMedia("(prefers-color-scheme: dark)").addEventListener?.("change", () => sync().catch(console.error), options);
         win.navigator.serviceWorker?.addEventListener("controllerchange", () => { void sync(); }, options);
-        for (const source of root.querySelectorAll("*")) discover(source);
+        await Promise.all([...root.querySelectorAll("*")].map(discover));
         if (win.MutationObserver && root.documentElement) {
             observer = new win.MutationObserver(records => {
                 const added = new Set();
@@ -145,7 +149,7 @@ export function createState({ root = document, window: win = root.defaultView,
                         added.add(node);
                         for (const child of node.querySelectorAll("*")) added.add(child);
                     }
-                for (const element of added) discover(element);
+                for (const element of added) void discover(element)?.catch(console.error);
                 if (added.size) restore(added).catch(console.error);
             });
             observer.observe(root.documentElement, { childList: true, subtree: true });
