@@ -16,7 +16,7 @@
  *
  ********************************************************************************/
 
-import { evaluateSync, evaluateAsync } from "@cocreate/evaluate";
+import evaluate from "@cocreate/evaluate";
 
 // Reuse an already initialized standalone or local Prototype implementation when present.
 const existingGetAttribute = Element.prototype.getAttribute;
@@ -91,12 +91,8 @@ function getAttribute(element, name) {
     if (!rawValue.includes("$")) return rawValue;
     const value = parseObjectValue(rawValue);
     
-    // Evaluate formulas or step paths synchronously via the unified AST Engine
-    return evaluateSync({
-        executeAST: value,
-        node: element,
-        sandbox: { $this: element }
-    });
+    // Attribute evaluation is asynchronous; keep this legacy getter synchronous.
+    return value;
 }
 
 /**
@@ -123,7 +119,7 @@ async function getAttributeAsync(element, name) {
     const value = parseObjectValue(rawValue);
     
     // Evaluate async formulas, database lookups, or template blocks asynchronously
-    return await evaluateAsync({
+    return await evaluate({
         executeAST: value,
         node: element,
         sandbox: { $this: element }
