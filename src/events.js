@@ -7,7 +7,7 @@
  * (at your option) any later version.
  ********************************************************************************/
 
-import { evaluateAsync } from "@cocreate/evaluate";
+import evaluate from "@cocreate/evaluate";
 import { getData, queryElements, setData } from "@cocreate/utils";
 import actions from "./actions.js";
 import "./prototype/index.js";
@@ -24,7 +24,7 @@ export function createEngine(root = document, deps = {}) {
  const callbacks = new Map();
 
  const query = (source, selector, prefix) => deps.queryElements ? deps.queryElements({element:source,selector,prefix:`${prefix}-`}) : root.querySelectorAll(selector);
- const evaluate = (value, node, payload) => deps.evaluateAsync ? deps.evaluateAsync({executeAST:value,node,payload,sandbox:{$this:node}}) : value;
+ const evaluateValue = (value, node, payload) => deps.evaluate ? deps.evaluate({executeAST:value,node,payload,sandbox:{$this:node}}) : value;
  const resize = typeof ResizeObserver==='function'?new ResizeObserver(entries => {for(const e of entries) for(const p of plans.get(e.target)?.values() || []) if(p.events.includes('resize')&&!p.controller.signal.aborted&&!p.consumed?.has('resize')) {if(p.once.has('resize'))(p.consumed??=new Set()).add('resize');e.target.width=e.contentRect.width+'px';e.target.setAttribute(p.name+'-if-value',e.target.width);run(e.target,p);if(p.once.has('resize')&&![...plans.get(e.target).values()].some(other=>other.events.includes('resize')&&!other.controller.signal.aborted&&!other.consumed?.has('resize')))resize.unobserve(e.target);}}):null;
  async function insert(target,method,position,content){
   if(deps.insert)return deps.insert(target,method,position,content);
@@ -100,9 +100,9 @@ export function createEngine(root = document, deps = {}) {
    if (!isActive()) return assignments;
    const [rawKey,rawValue,ast]=op;
    const resolved = ast === "value" ? rawValue : ast || payload !== undefined || eventSource !== source
-    ? evaluate(rawValue,eventSource,payload)
+    ? evaluateValue(rawValue,eventSource,payload)
     : source && deps.getAttribute && source.getAttribute(prefix+'.'+rawKey)===rawValue
-     ? deps.getAttribute(source,prefix+'.'+rawKey) : !source && ast===false ? rawValue : evaluate(rawValue,eventSource,payload);
+     ? deps.getAttribute(source,prefix+'.'+rawKey) : !source && ast===false ? rawValue : evaluateValue(rawValue,eventSource,payload);
    const value = resolved?.then ? await resolved : resolved;
    if (!isActive()) return assignments;
    await applyEntries(target,source,eventRoot,prefix,options,op,value,eventSource,isActive,assignments);
@@ -253,7 +253,7 @@ const knownTargets = [
 
 const engine = createEngine(document, {
     knownTargets,
-    evaluateAsync,
+    evaluate,
     queryElements,
     getAttribute,
     actions,

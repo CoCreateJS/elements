@@ -34,7 +34,7 @@ test.before(async () => {
     };
     globalThis.window = {};
     try {
-        const [{ on, off }, { evaluateAsync, evaluateSync }, { resolveProperty }, { getData }, { queryElements }, { setData }] = await Promise.all([
+        const [{ on, off }, { default: evaluate }, { resolveProperty }, { getData }, { queryElements }, { setData }] = await Promise.all([
             import("../../../utils/src/events.js"),
             import("../../../evaluate/src/client.js"),
             import("../../../utils/src/modules/object/resolveProperty.js"),
@@ -46,13 +46,13 @@ test.before(async () => {
         const root = { querySelectorAll: () => [], contains: () => false };
         context = { queryElements: () => [] };
         const engine = createEngine(root, {
-            evaluateAsync,
+            evaluate,
             resolveProperty,
             queryElements: options => context.queryElements(options),
-            getAttribute: (element, name) => {
+            getAttribute: async (element, name) => {
                 const value = element.getAttribute?.(name);
                 return typeof value === "string" && value.includes("$")
-                    ? evaluateSync({ executeAST: value, node: element, sandbox: { $this: element } })
+                    ? await evaluate({ executeAST: value, node: element, sandbox: { $this: element } })
                     : value;
             }
         });
