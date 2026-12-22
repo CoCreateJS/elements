@@ -16,7 +16,7 @@
  *
  ********************************************************************************/
 
-import { evaluateSync, evaluateAsync } from "@cocreate/evaluate";
+import { evaluateSync } from "@cocreate/evaluate";
 import { getValueAttribute, transformValue, parseJson, toBoolean, toArray } from "@cocreate/utils";
 
 if (!HTMLElement.prototype.getValue)
@@ -26,15 +26,6 @@ if (!HTMLElement.prototype.getValue)
 if (!SVGElement.prototype.getValue)
     SVGElement.prototype.getValue = function (options) {
         return getValue(this, options);
-    };
-
-if (!HTMLElement.prototype.getValueAsync)
-    HTMLElement.prototype.getValueAsync = async function (options) {
-        return await getValueAsync(this, options);
-    };
-if (!SVGElement.prototype.getValueAsync)
-    SVGElement.prototype.getValueAsync = async function (options) {
-        return await getValueAsync(this, options);
     };
 
 /**
@@ -156,138 +147,6 @@ const getValue = (element, options = {}) => {
     if (value) {
         if (evaluateValue) {
             value = evaluateSync({ executeAST: value, node: element, exclude: ["$value"] });
-        }
-        value = transformValue(element, value, "get-value");
-    }
-
-    if (typeof value === "string" || typeof value === "number") {
-        if (prefix || suffix) {
-            value = prefix + value + suffix;
-        }
-    }
-
-    value = parseJson(value, valueType);
-    value = toArray(value, valueType);
-
-    return value;
-};
-
-/**
- * Retrieves and processes the value from an HTML element asynchronously.
- *
- * @param {HTMLElement} element - The HTML element to process for its value.
- * @param {{ dataKey?: string }} [options] - Optional namespace for a `{dataKey}-key` group.
- * @returns {Promise<any>} - A promise that resolves to the processed value.
- */
-const getValueAsync = async (element, options = {}) => {
-    const { dataKey } = options || {};
-    let valueType = typeof options === "string" ? options : undefined;
-    if (!valueType) {
-        valueType = getValueAttribute(element, "type", "get-value") || "";
-    }
-
-    const evaluateValue = getValueAttribute(element, "evaluate", "get-value", true) !== "false";
-    const readValueAttribute = () => evaluateValue
-        ? element.getAttribute("value")
-        : element.attributes.getNamedItem("value")?.value;
-    let value = element.value || readValueAttribute() || "";
-
-    if (
-        (!["INPUT", "TEXTAREA", "SELECT"].includes(element.tagName) && (
-            element.hasAttribute("component") ||
-            ((element.__cocreateEditor || element.hasAttribute("editor") ||
-                (element.hasAttribute("contenteditable") && element.getAttribute("contenteditable") !== "false")) &&
-                "value" in element)
-        )) ||
-        element.type === "file" ||
-        element.getAttribute("type") === "file"
-    ) {
-        return element.value;
-    }
-
-    let prefix = getValueAttribute(element, "prefix", "get-value") || "";
-    let suffix = getValueAttribute(element, "suffix", "get-value") || "";
-
-    const elementType = element.getAttribute("type") || element.type;
-    const tagName = element.tagName.toUpperCase();
-
-    switch (elementType) {
-        case "checkbox":
-            value = handleCheckbox(element, prefix, suffix, valueType, dataKey);
-            break;
-
-        case "radio": {
-            const selected = valueGroup(element, dataKey).find(input => input.checked);
-            if (!selected) return undefined;
-            value = selected.value;
-            break;
-        }
-
-        case "number":
-            value = Number(value);
-            break;
-
-        case "range":
-            value = element.min
-                ? [Number(element.min), Number(element.value)]
-                : Number(element.value);
-            break;
-
-        case "password":
-            value = btoa(value || "");
-            break;
-
-        case "email":
-            value = value.toLowerCase();
-            break;
-
-        case "url":
-            break;
-
-        case "time":
-        case "date":
-        case "datetime":
-        case "datetime-local":
-            value = handleDateTime(element, value, valueType);
-            break;
-
-        default:
-            switch (tagName) {
-                case "INPUT":
-                case "OPTION":
-                    value = element.value;
-                    break;
-
-                case "SELECT":
-                    value = handleSelectedValues(element,
-                        await Promise.all(Array.from(element.selectedOptions, option => getValueAsync(option))),
-                        prefix, suffix);
-                    break;
-
-                case "TEXTAREA":
-                    value = element.hasAttribute("value")
-                        ? readValueAttribute()
-                        : element.value;
-                    break;
-
-                case "IFRAME":
-                    value = readFrame(element);
-                    break;
-
-                default:
-                    value = handleElement(element, valueType, evaluateValue);
-                    break;
-            }
-            break;
-    }
-
-    if (valueType === "boolean") {
-        return toBoolean(value);
-    }
-
-    if (value) {
-        if (evaluateValue) {
-            value = await evaluateAsync({ executeAST: value, node: element, exclude: ["$value"] });
         }
         value = transformValue(element, value, "get-value");
     }
@@ -627,4 +486,4 @@ const handleElement = (element, valueType, evaluateValue) => {
     }
 };
 
-export { getValue, getValueAsync };
+export { getValue };

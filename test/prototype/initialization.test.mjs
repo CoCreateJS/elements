@@ -43,8 +43,8 @@ test("local initialization reuses the standalone Prototype already loaded in the
     const getAttribute = Element.prototype.getAttribute;
     const getAttributeAsync = Element.prototype.getAttributeAsync;
     const methods = [
-        HTMLElement.prototype.getValue, HTMLElement.prototype.getValueAsync, HTMLElement.prototype.setValue,
-        SVGElement.prototype.getValue, SVGElement.prototype.getValueAsync, SVGElement.prototype.setValue,
+        HTMLElement.prototype.getValue, HTMLElement.prototype.setValue,
+        SVGElement.prototype.getValue, SVGElement.prototype.setValue,
         Element.prototype.getAttributes, Element.prototype.queryElement, Element.prototype.queryElements
     ];
     const listenerCount = registrations.length;
@@ -54,8 +54,8 @@ test("local initialization reuses the standalone Prototype already loaded in the
     assert.equal(Element.prototype.getAttribute, getAttribute);
     assert.equal(Element.prototype.getAttributeAsync, getAttributeAsync);
     assert.deepEqual([
-        HTMLElement.prototype.getValue, HTMLElement.prototype.getValueAsync, HTMLElement.prototype.setValue,
-        SVGElement.prototype.getValue, SVGElement.prototype.getValueAsync, SVGElement.prototype.setValue,
+        HTMLElement.prototype.getValue, HTMLElement.prototype.setValue,
+        SVGElement.prototype.getValue, SVGElement.prototype.setValue,
         Element.prototype.getAttributes, Element.prototype.queryElement, Element.prototype.queryElements
     ], methods);
     assert.equal(registrations.length, listenerCount);

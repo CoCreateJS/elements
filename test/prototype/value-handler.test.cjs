@@ -60,13 +60,12 @@ async function setup() {
     return Element;
 }
 
-test('getter transformations remain read-only and match in sync/async paths', async () => {
+test('getter transformations remain read-only', async () => {
     const Element = await setup();
     const el = new Element({ 'get-value-uppercase': '', 'get-value-replace': 'HELLO', 'get-value-replacement': 'HI' });
     el.setValue('hello');
     assert.equal(el.value, 'hello');
     assert.equal(el.getValue(), 'HI');
-    assert.equal(await el.getValueAsync(), 'HI');
 });
 
 test('setter transformations run before rendering and are not repeated by getters', async () => {
@@ -128,7 +127,6 @@ test('getter JSON decoding can precede object conversion', async () => {
     const el = new Element({ 'get-value-decode': 'json', 'get-value-type': 'object' });
     el.value = '{"a":1}';
     assert.equal(JSON.stringify(el.getValue()), '{"a":1}');
-    assert.equal(JSON.stringify(await el.getValueAsync()), '{"a":1}');
 });
 
 test('unscoped attributes transform both reads and writes', async () => {
@@ -137,7 +135,6 @@ test('unscoped attributes transform both reads and writes', async () => {
     el.setValue('a');
     assert.equal(el.value, 'aa');
     assert.equal(el.getValue(), 'aaa');
-    assert.equal(await el.getValueAsync(), 'aaa');
 });
 
 test('scoped replacements override shared operations in either attribute order', async () => {
@@ -152,7 +149,6 @@ test('scoped replacements override shared operations in either attribute order',
         el.setValue('a');
         assert.equal(el.value, 'set');
         assert.equal(el.getValue(), 'get');
-        assert.equal(await el.getValueAsync(), 'get');
     }
 });
 
@@ -193,7 +189,6 @@ test('scoped getter type and prefixes override shared options', async () => {
     el.setValue('hello');
     assert.equal(el.value, 'set:hello');
     assert.equal(el.getValue(), 'get:set:hello');
-    assert.equal(await el.getValueAsync(), 'get:set:hello');
 });
 
 function option(Element, value, attributes = {}) {
@@ -211,7 +206,6 @@ test('single select preserves unset and reads boolean types from selected option
     ]) {
         select.selectedOptions = [option(Element, value, attributes)];
         assert.equal(select.getValue(), expected);
-        assert.equal(await select.getValueAsync(), expected);
     }
 });
 
@@ -224,9 +218,7 @@ test('multiple select preserves individually processed types and empty options',
         option(Element, '{"id":1}', { 'value-type': 'json' }),
         option(Element, 'hello', { 'get-value-uppercase': '' })
     ];
-    for (const value of [select.getValue(), await select.getValueAsync()]) {
-        assert.equal(JSON.stringify(value), JSON.stringify(['', false, { id: 1 }, 'HELLO']));
-    }
+    assert.equal(JSON.stringify(select.getValue()), JSON.stringify(['', false, { id: 1 }, 'HELLO']));
 });
 
 test('select transformations still run after option transformations', async () => {
@@ -234,15 +226,12 @@ test('select transformations still run after option transformations', async () =
     const select = new Element({ 'get-value-prefix': '[', 'get-value-suffix': ']' }, 'SELECT');
     select.selectedOptions = [option(Element, 'hello', { 'get-value-uppercase': '' })];
     assert.equal(select.getValue(), '[HELLO]');
-    assert.equal(await select.getValueAsync(), '[HELLO]');
     const multiple = new Element({ multiple: '', 'value-prefix': '[', 'value-suffix': ']' }, 'SELECT');
     multiple.selectedOptions = select.selectedOptions;
     assert.deepEqual(Array.from(multiple.getValue()), ['[HELLO]']);
-    assert.deepEqual(Array.from(await multiple.getValueAsync()), ['[HELLO]']);
     const booleanSelect = new Element({ 'value-type': 'boolean' }, 'SELECT');
     booleanSelect.selectedOptions = [option(Element, 'false')];
     assert.equal(booleanSelect.getValue(), false);
-    assert.equal(await booleanSelect.getValueAsync(), false);
 });
 
 test('selects with no selected options return an empty string or array', async () => {
@@ -252,7 +241,6 @@ test('selects with no selected options return an empty string or array', async (
         select.selectedOptions = [];
         const expected = 'multiple' in attributes ? '[]' : '""';
         assert.equal(JSON.stringify(select.getValue()), expected);
-        assert.equal(JSON.stringify(await select.getValueAsync()), expected);
     }
 });
 
@@ -298,12 +286,10 @@ test('generic values prefer attributes then properties while explicit reads sele
     el.innerHTML = '<b>markup</b>';
     el.textContent = 'markup';
     assert.equal(el.getValue(), '');
-    assert.equal(await el.getValueAsync(), '');
     el.attributes.push({ name: 'get-value-type', value: 'textContent' });
     assert.equal(el.getValue(), 'markup');
     el.attributes.getNamedItem = name => el.attributes.find(attr => attr.name === name);
     el.attributes.find(attr => attr.name === 'get-value-type').value = 'innerHTML';
-    assert.equal(await el.getValueAsync(), '<b>markup</b>');
     el.attributes.splice(0);
     el.value = '';
     assert.equal(el.getValue(), '');
@@ -318,7 +304,6 @@ test('legacy positional value types remain compatible during migration', async (
     el.innerHTML = '<b>markup</b>';
     el.textContent = 'markup';
     assert.equal(el.getValue('textContent'), 'markup');
-    assert.equal(await el.getValueAsync('innerHTML'), '<b>markup</b>');
 });
 
 function groupRoot(elements = []) {
@@ -353,12 +338,9 @@ test('radio groups are scoped to their form and sync and async reads agree', asy
     secondForm.elements.push(other);
     assert.equal(first.getValue(), 'selected');
     assert.equal(first.getValue({ dataKey: '' }), 'selected');
-    assert.equal(await first.getValueAsync(), 'selected');
-    assert.equal(await first.getValueAsync({ dataKey: '' }), 'selected');
     assert.equal(other.getValue(), 'other');
     selected.checked = false;
     assert.equal(first.getValue(), undefined);
-    assert.equal(await first.getValueAsync(), undefined);
 });
 
 test('dataKey radio and checkbox groups stay within their data-prefix container', async () => {
@@ -377,7 +359,6 @@ test('dataKey radio and checkbox groups stay within their data-prefix container'
     profile.elements.push(first, selected);
     separateProfile.elements.push(separate);
     assert.equal(first.getValue({ dataKey: 'profile' }), 'two');
-    assert.equal(await first.getValueAsync({ dataKey: 'profile' }), 'two');
     assert.equal(separate.getValue({ dataKey: 'profile' }), 'other');
 
     const checkboxA = groupedInput(Element, 'checkbox', 'alpha', {
@@ -388,7 +369,6 @@ test('dataKey radio and checkbox groups stay within their data-prefix container'
     });
     profile.elements.push(checkboxA, checkboxB);
     assert.deepEqual(Array.from(checkboxA.getValue({ dataKey: 'profile' })), ['alpha']);
-    assert.deepEqual(Array.from(await checkboxA.getValueAsync({ dataKey: 'profile' })), ['alpha']);
     checkboxA.setValue(['beta'], { dataKey: 'profile' });
     assert.equal(checkboxA.checked, false);
     assert.equal(checkboxB.checked, true);
@@ -407,9 +387,7 @@ test('standalone and externally associated controls preserve group ownership', a
     documentRoot.elements.push(standaloneA, standaloneB, unrelated, external);
     form.elements.push(inside, external);
     assert.deepEqual(Array.from(standaloneA.getValue()), ['a']);
-    assert.deepEqual(Array.from(await standaloneA.getValueAsync()), ['a']);
     assert.deepEqual(Array.from(inside.getValue()), ['inside']);
-    assert.deepEqual(Array.from(await inside.getValueAsync()), ['inside']);
     standaloneA.setValue('b');
     assert.equal(standaloneA.checked, false);
     assert.equal(standaloneB.checked, true);
@@ -434,13 +412,11 @@ test('setValue dispatch options preserve skip flags and legacy boolean calls', a
     assert.equal(el.eventDetails.at(-2).detail.skip, false);
 });
 
-test('component values stay on the element across repeated asynchronous reads', async () => {
+test('component values stay on the element across repeated reads', async () => {
     const Element = await setup();
     const el = new Element({ component: '' }, 'DIV'), value = { source: 'stored' };
     el.setValue(value);
     assert.equal(el.value, value);
-    assert.equal(await el.getValueAsync(), value);
-    assert.equal(await el.getValueAsync(), value);
     assert.equal(el.getValue(), value);
 });
 
