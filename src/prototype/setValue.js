@@ -33,6 +33,12 @@ const setValue = async (el, value, options = {}) => {
     }
 
     const nativeValueElement = ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
+    const editor = el.editor;
+    if (editor?.initialized === true && editor.element === el && Array.isArray(editor.nodes) &&
+        typeof editor.init === "function") {
+        el.value = value;
+        return dispatchEvents(el, bubbles, dispatch, value);
+    }
     if (!nativeValueElement && (
         el.hasAttribute("component") ||
         ((el.__cocreateEditor || el.hasAttribute("editor") ||

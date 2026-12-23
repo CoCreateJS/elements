@@ -280,6 +280,19 @@ test('iframes honor explicit src and srcdoc setter paths', async () => {
     assert.equal(srcdocFrame.srcdoc, '<h1>Preview</h1>');
 });
 
+test('initialized iframe Editor hosts synchronize value without replacing their document', async () => {
+    const Element = await setup();
+    const frame = new Element({}, 'IFRAME');
+    frame.editor = { element: frame, initialized: true, nodes: [], init() {} };
+
+    await frame.setValue('<p>managed</p>');
+
+    assert.equal(frame.value, '<p>managed</p>');
+    assert.deepEqual(frame.events, ['input', 'change']);
+    assert.equal(frame.src, undefined);
+    assert.equal(frame.srcdoc, undefined);
+});
+
 test('shared affixes retain the existing get/set round trip', async () => {
     const Element = await setup();
     const el = new Element({'value-prefix':'[', 'value-suffix':']'});
