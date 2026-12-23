@@ -3,7 +3,7 @@ import test from "node:test";
 import { registerHooks } from "node:module";
 
 class Element {
-    getAttribute() { return null; }
+    getAttribute(name) { return this.attributes?.getNamedItem(name)?.value ?? null; }
 }
 class HTMLElement extends Element {}
 class SVGElement extends Element {}
@@ -14,15 +14,18 @@ const moduleSources = {
         export const queryElements = () => [];
         export const getAttributes = () => ({});
         export const getValueAttribute = () => null;
+        export const getValueAttributeAsync = async () => null;
         export const transformValue = value => value;
+        export const transformValueAsync = async (_element, value) => value;
         export const convertValue = value => value;
         export const parseJson = value => value;
         export const toBoolean = value => Boolean(value);
         export const toArray = value => Array.isArray(value) ? value : [value];
     `,
     "@cocreate/evaluate": `
+        const evaluate = async ({ executeAST }) => executeAST === "$async" ? "evaluated" : executeAST;
+        export default evaluate;
         export const evaluateSync = ({ executeAST }) => executeAST;
-        export const evaluateAsync = async ({ executeAST }) => executeAST;
     `
 };
 const hooks = registerHooks({
@@ -59,4 +62,19 @@ test("local initialization reuses the standalone Prototype already loaded in the
         Element.prototype.getAttributes, Element.prototype.queryElement, Element.prototype.queryElements
     ], methods);
     assert.equal(registrations.length, listenerCount);
+});
+
+test("getAttributeAsync accepts an element from another realm", async () => {
+    await import("../../src/prototype/index.js");
+    const foreignElement = {
+        nodeType: 1,
+        attributes: {
+            getNamedItem(name) { return name === "title" ? { value: "literal" }
+                : name === "expression" ? { value: "$async" } : null; }
+        },
+        getAttribute(name) { return this.attributes.getNamedItem(name)?.value ?? null; }
+    };
+
+    assert.equal(await Element.prototype.getAttributeAsync.call(foreignElement, "title"), "literal");
+    assert.equal(await Element.prototype.getAttributeAsync.call(foreignElement, "expression"), "evaluated");
 });
