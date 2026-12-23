@@ -259,6 +259,50 @@ async function main() {
         await frame.locator("#inside").click();
         await page.waitForFunction(() => document.querySelector("#frame").clickedElement?.id === "inside");
 
+        // Cancellation from the parent relay must reach the original child event
+        // before its native default action runs.
+        await setContent(`<iframe id="cancel-frame" srcdoc="<a id='cancel-link' href='#activated'>link</a><input id='cancel-input'>"></iframe>`);
+        await page.waitForFunction(() => {
+            const frame = document.querySelector("#cancel-frame");
+            return frame?.[Symbol.for("CoCreate.utils.iframeRelay")]?.documents.has(frame.contentDocument);
+        });
+        await page.evaluate(() => {
+            const frame = document.querySelector("#cancel-frame");
+            window.__relayCancellation = { cancelBeforeinput: true };
+            frame.addEventListener("click", event => {
+                if (!event.detail?.originalEvent) return;
+                window.__relayCancellation.click = event.detail.originalEvent;
+                event.preventDefault();
+            });
+            frame.addEventListener("beforeinput", event => {
+                if (!event.detail?.originalEvent) return;
+                window.__relayCancellation.beforeinput = event.detail.originalEvent;
+                if (window.__relayCancellation.cancelBeforeinput) event.preventDefault();
+            });
+            frame.addEventListener("input", event => {
+                if (!event.detail?.originalEvent) return;
+                window.__relayCancellation.input = event.detail.originalEvent;
+                event.preventDefault();
+            });
+        });
+        const cancelFrame = page.frameLocator("#cancel-frame");
+        await cancelFrame.locator("#cancel-link").click();
+        assert.deepEqual(await page.evaluate(() => ({
+            prevented: window.__relayCancellation.click?.defaultPrevented,
+            hash: document.querySelector("#cancel-frame").contentWindow.location.hash
+        })), { prevented: true, hash: "" });
+        await cancelFrame.locator("#cancel-input").pressSequentially("a");
+        assert.deepEqual(await page.evaluate(() => ({
+            beforeinputPrevented: window.__relayCancellation.beforeinput?.defaultPrevented,
+            value: document.querySelector("#cancel-frame").contentDocument.querySelector("#cancel-input").value
+        })), { beforeinputPrevented: true, value: "" });
+        await page.evaluate(() => { window.__relayCancellation.cancelBeforeinput = false; });
+        await cancelFrame.locator("#cancel-input").pressSequentially("b");
+        assert.deepEqual(await page.evaluate(() => ({
+            inputPrevented: window.__relayCancellation.input?.defaultPrevented,
+            value: document.querySelector("#cancel-frame").contentDocument.querySelector("#cancel-input").value
+        })), { inputPrevented: false, value: "b" });
+
         // Reloading a frame clears interaction state and relays the new document once.
         await page.evaluate(() => {
             window.__frameClicks = [];

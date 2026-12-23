@@ -12,12 +12,14 @@ class EventTarget {
     }
     dispatchEvent(event) {
         for (const callback of this.listeners.get(event.type) ?? []) callback(event);
+        return !event.defaultPrevented;
     }
 }
 class Document extends EventTarget {
     frames = [];
     defaultView = { CustomEvent: class {
-        constructor(type, options) { this.type = type; Object.assign(this, options); }
+        constructor(type, options) { this.type = type; this.defaultPrevented = false; Object.assign(this, options); }
+        preventDefault() { if (this.cancelable) this.defaultPrevented = true; }
     } };
     querySelectorAll() { return this.frames; }
 }
@@ -31,6 +33,7 @@ class Frame extends EventTarget {
         event.target ??= this;
         super.dispatchEvent(event);
         if (event.bubbles) this.ownerDocument.dispatchEvent(event);
+        return !event.defaultPrevented;
     }
 }
 async function setup(document) {
@@ -61,6 +64,24 @@ test('nested frames relay once per boundary and preserve the deepest event conte
     assert.equal(received[0].detail.document, bottom);
     assert.equal(received[0].detail.originalEvent, original);
     for (const owner of [top, middle, bottom, outer, inner]) assert.equal(owner.clickedElement, target);
+});
+
+test('canceling a relayed event cancels its original when possible', async () => {
+    const top = new Document(), child = new Document();
+    const frame = new Frame(top, child);
+    const { relay } = await setup(top);
+    relay([frame]);
+    top.addEventListener('beforeinput', event => event.preventDefault());
+    const original = { type: 'beforeinput', target: {}, bubbles: true, cancelable: true,
+        defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    child.dispatchEvent(original);
+    assert.equal(original.defaultPrevented, true);
+
+    top.addEventListener('input', event => event.preventDefault());
+    const noncancelable = { type: 'input', target: {}, bubbles: true, cancelable: false,
+        defaultPrevented: false, preventDefault() { this.defaultPrevented = true; } };
+    child.dispatchEvent(noncancelable);
+    assert.equal(noncancelable.defaultPrevented, false);
 });
 
 test('added frames and replacement documents initialize once; unavailable documents are safe', async () => {

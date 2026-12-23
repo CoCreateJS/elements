@@ -67,12 +67,14 @@ function relayDocument(frame, frameDocument) {
             const context = eventContext(event, frameDocument);
             updateInteraction(frame, type, context);
             const CustomEvent = frame.ownerDocument.defaultView.CustomEvent;
-            frame.dispatchEvent(new CustomEvent(type, {
+            const relayedEvent = new CustomEvent(type, {
                 bubbles: true,
                 cancelable: event.cancelable,
                 composed: true,
                 detail: context
-            }));
+            });
+            if (!frame.dispatchEvent(relayedEvent) && event.cancelable)
+                event.preventDefault();
         }, true);
     }
 }
