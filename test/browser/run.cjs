@@ -31,6 +31,74 @@ async function main() {
         // Preserve the initialized document and its delegated event listeners.
         const setContent = html => page.evaluate(markup => { document.body.innerHTML = markup; }, html);
 
+        const foreignRealm = await page.evaluate(async () => {
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+            frame.srcdoc = "<!doctype html><body></body>";
+            document.body.append(frame);
+            await loaded;
+
+            const foreignDocument = frame.contentDocument;
+            const literal = foreignDocument.createElement("input");
+            literal.setAttribute("title", "literal");
+            const evaluated = foreignDocument.createElement("input");
+            evaluated.value = "true";
+            evaluated.setAttribute("input.value", "$this.value");
+            const detached = foreignDocument.createElement("p");
+            detached.setAttribute("title", "detached");
+
+            const adopted = foreignDocument.createElement("p");
+            adopted.setAttribute("title", "adopted");
+            document.adoptNode(adopted);
+
+            const svg = foreignDocument.createElementNS("http://www.w3.org/2000/svg", "svg");
+            svg.setAttribute("title", "svg");
+
+            const nestedFrame = foreignDocument.createElement("iframe");
+            const nestedLoaded = new Promise(resolve => nestedFrame.addEventListener("load", resolve, { once: true }));
+            nestedFrame.srcdoc = "<!doctype html><body></body>";
+            foreignDocument.body.append(nestedFrame);
+            await nestedLoaded;
+            const nested = nestedFrame.contentDocument.createElement("p");
+            nested.setAttribute("title", "nested");
+
+            const read = async (element, name) => [
+                Element.prototype.getAttribute.call(element, name),
+                await Element.prototype.getAttributeAsync.call(element, name)
+            ];
+            const invalid = [null, {}, { nodeType: 1 }, document.createTextNode("text"), document];
+            const rejects = method => Promise.all(invalid.map(async element => {
+                try {
+                    await method.call(element, "title");
+                    return false;
+                } catch (error) {
+                    return error.message === "First argument must be an Element";
+                }
+            }));
+            return {
+                literal: await read(literal, "title"),
+                evaluated: await read(evaluated, "input.value"),
+                detached: await read(detached, "title"),
+                adopted: await read(adopted, "title"),
+                svg: await read(svg, "title"),
+                nested: await read(nested, "title"),
+                invalidSync: await rejects(Element.prototype.getAttribute),
+                invalidAsync: await rejects(Element.prototype.getAttributeAsync),
+                iframeCoCreate: typeof frame.contentWindow.CoCreate
+            };
+        });
+        assert.deepEqual(foreignRealm, {
+            literal: ["literal", "literal"],
+            evaluated: ["$this.value", "true"],
+            detached: ["detached", "detached"],
+            adopted: ["adopted", "adopted"],
+            svg: ["svg", "svg"],
+            nested: ["nested", "nested"],
+            invalidSync: [true, true, true, true, true],
+            invalidAsync: [true, true, true, true, true],
+            iframeCoCreate: "undefined"
+        }, "attribute getters support same-origin foreign-realm elements without initializing another runtime");
+
         // CRUD creation adopts the DB UUID, then saves subsequent changes by update.
         await setContent(`<form id="create" storage="test" database="elements" array="contacts" object="">
           <input id="name" key="name" value="Ada">

@@ -76,7 +76,7 @@ function parseObjectValue(value) {
  */
 function getAttribute(element, name) {
     if (prototypeAlreadyInitialized) return existingGetAttribute.call(element, name);
-    if (!(element instanceof Element)) {
+    if (element?.nodeType !== 1 || typeof element.getAttribute !== "function") {
         throw new Error("First argument must be an Element");
     }
     
@@ -103,7 +103,7 @@ function getAttribute(element, name) {
  */
 async function getAttributeAsync(element, name) {
     if (prototypeAlreadyInitialized) return existingGetAttributeAsync.call(element, name);
-    if (!(element instanceof Element)) {
+    if (element?.nodeType !== 1 || typeof element.getAttribute !== "function") {
         throw new Error("First argument must be an Element");
     }
     
