@@ -22,7 +22,7 @@ const moduleSources = {
     `,
     "@cocreate/evaluate": `
         export const evaluateSync = ({ executeAST }) => executeAST;
-        export const evaluateAsync = async ({ executeAST }) => executeAST;
+        export const evaluate = async ({ executeAST }) => executeAST;
     `
 };
 const hooks = registerHooks({

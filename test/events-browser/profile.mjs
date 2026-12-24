@@ -28,11 +28,11 @@ const entry = path.join(temp, "entry.js");
 await writeFile(entry, `
 import CoCreateEvents, { createEngine } from ${JSON.stringify(path.join(args.elements, "src/events.js"))};
 import { getData, setData, queryElements } from ${JSON.stringify(path.join(args.utils, "src/browser.js"))};
-import { evaluateAsync } from "@cocreate/evaluate";
+import { evaluate } from "@cocreate/evaluate";
 import { getAttribute } from "@cocreate/element-prototype/src/getAttribute.js";
 import { resolveProperty } from ${JSON.stringify(path.join(args.utils, "src/modules/object/resolveProperty.js"))};
 CoCreateEvents.disconnect();
-window.CP04 = { createEngine, getData, setData, queryElements, dependencies: { queryElements, evaluateAsync, getAttribute, resolveProperty } };
+window.CP04 = { createEngine, getData, setData, queryElements, dependencies: { queryElements, evaluate, getAttribute, resolveProperty } };
 `);
 const config = { mode: "development", devtool: "source-map", target: "web", entry, output: { path: temp, filename: "profile.bundle.js", iife: true }, optimization: { splitChunks: false, runtimeChunk: false }, resolve: { alias: { "@cocreate/utils$": path.join(args.utils, "src/browser.js"), "@cocreate/utils/queryElements$": path.join(args.utils, "src/modules/dom/queryElements.js"), "@cocreate/utils/file$": path.join(args.utils, "src/modules/file/index.js") }, modules: [path.join(projectRoot, "node_modules"), "node_modules"] }, module: { rules: [{ test: /\.css$/, type: "asset/source" }] } };
 await new Promise((resolve, reject) => webpack(config, (error, stats) => error || stats.hasErrors() ? reject(error || new Error(stats.toString({ all: false, errors: true }))) : resolve()));

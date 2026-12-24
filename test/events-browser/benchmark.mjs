@@ -79,12 +79,12 @@ async function buildVariant(variant) {
     await writeFile(entry, `
         import CoCreateEvents, { createEngine } from ${JSON.stringify(path.join(variant.elements, "src/events.js"))};
         import { getData, setData, queryElements } from ${JSON.stringify(path.join(variant.utils, "src/browser.js"))};
-        import { evaluateAsync } from "@cocreate/evaluate";
+        import { evaluate } from "@cocreate/evaluate";
         import { getAttribute } from "${COMMON_RESOLVER}";
         ${resolverImport}
         CoCreateEvents.disconnect();
         window.CP04 = { createEngine, getData, setData, queryElements,
-            dependencies: { queryElements, evaluateAsync, getAttribute${resolverOption} } };
+            dependencies: { queryElements, evaluate, getAttribute${resolverOption} } };
     `);
     const config = {
         mode: "production", target: "web", entry: { [variant.name]: entry },
