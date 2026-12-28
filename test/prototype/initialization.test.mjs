@@ -21,7 +21,6 @@ const moduleSources = {
         export const toArray = value => Array.isArray(value) ? value : [value];
     `,
     "@cocreate/evaluate": `
-        export const evaluateSync = ({ executeAST }) => executeAST;
         export const evaluate = async ({ executeAST }) => executeAST;
     `
 };

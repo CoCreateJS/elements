@@ -47,7 +47,7 @@ const moduleSources = {
             return result;
         }
     `,
-    "@cocreate/evaluate": "export const evaluateSync = options => globalThis.awarenessTest.evaluate?.(options) ?? options.executeAST;",
+    "@cocreate/evaluate": "export const evaluate = async options => globalThis.awarenessTest.evaluate?.(options) ?? options.executeAST;",
 };
 const hooks = registerHooks({
     resolve(specifier, context, nextResolve) {

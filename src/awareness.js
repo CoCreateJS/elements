@@ -4,7 +4,7 @@ import "./prototype/index.js";
 import Observer from "@cocreate/observer";
 import { on, off } from "@cocreate/utils";
 import { getFilters, hasFilter } from "./filter.js";
-import { evaluateSync } from "@cocreate/evaluate";
+import { evaluate } from "@cocreate/evaluate";
 import { getAttributes, getData, getValueFromObject, queryElements } from "@cocreate/utils";
 import { attributes } from "./attributes.js";
 
@@ -84,7 +84,7 @@ function fields(form) {
 // The established Elements key conventions select a record, a result list,
 // or its response envelope. Delegate path lookup and expression evaluation
 // to existing utilities; an unresolved expression is not an empty value.
-function resolveValue(element, response, binding, records, filtered = false) {
+async function resolveValue(element, response, binding, records, filtered = false) {
     const { key, type } = binding;
     const record = records[0];
     if (!key) return;
@@ -97,7 +97,7 @@ function resolveValue(element, response, binding, records, filtered = false) {
     if (key.startsWith(collection + ".") || key.startsWith(collection + "["))
         return getValueFromObject({ [type]: records }, key.slice(1));
     if (key.startsWith("$")) {
-        const value = evaluateSync({ executeAST: key, node: element, sandbox: { record, records, response } });
+        const value = await evaluate({ executeAST: key, node: element, sandbox: { record, records, response } });
         return value === key ? undefined : value;
     }
     if (!filtered) return getValueFromObject(record, key);
@@ -153,7 +153,7 @@ async function setValue(element, response, state, behavior = "read") {
     }
     const record = Array.isArray(response[type]) && response[type].find(record => record.uuid === uuid);
     if (!record) return;
-    const value = resolveValue(element, response, binding, [record]);
+    const value = await resolveValue(element, response, binding, [record]);
     // Unmatched keys (including native write instructions) leave the value
     // unchanged. The Prototype value methods mark programmatic changes with detail.skip.
     await deliverData(element, response, value);
@@ -205,7 +205,7 @@ async function deliverFilteredResponse(element, state, response, behavior) {
             await element.renderData(structuredClone(response));
         await Promise.all(templates.map(template => template.render(structuredClone(response))));
     } else await deliverData(element, response,
-        resolveValue(element, response, binding, response[binding.type], true));
+        await resolveValue(element, response, binding, response[binding.type], true));
     if (element[stateKey] === state && element.filter?.generation === generation && element.isConnected)
         element.dispatchEvent(new CustomEvent("fetchedData", { bubbles: true, detail: response }));
 }
@@ -340,7 +340,8 @@ async function reconcileFiltered(element, state, notification) {
             data.filter.index = filter.index;
         }
         await Promise.all(templates.map(template => template.render?.ready));
-    } else await deliverData(element, previous, resolveValue(element, previous, binding, previous[type], true));
+    } else await deliverData(element, previous,
+        await resolveValue(element, previous, binding, previous[type], true));
     if (element[stateKey] === state && filter.generation === generation && element.isConnected)
         element.dispatchEvent(new CustomEvent("fetchedData", { bubbles: true, detail: previous }));
 }
