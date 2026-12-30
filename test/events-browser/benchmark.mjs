@@ -13,14 +13,15 @@ const projectRoot = path.resolve(scriptDir, "../..");
 const require = createRequire(path.join(projectRoot, "package.json"));
 const webpack = require("webpack");
 const DEFAULT_PINS = {
-    baselineElements: "2ce9a89b1624a2bb004b6fbcfe1400372387ecfc",
-    baselineUtils: "2b1419cb0a147939fdea0dadba54ee5a69d4f10b",
-    currentElements: "0879286e2b75229de240d1abc49fea7c276ac480",
-    currentUtils: "19b96513c71f862bf83b3daa13a5f326321d3e1b"
+    baselineElements: "5b6e34d13800d4295fa719a4640ea4cff6b144a3",
+    baselineUtils: "3a6d3f004ba3de627fb6091e035d8f6cc85070fb",
+    currentElements: null,
+    currentUtils: "3a6d3f004ba3de627fb6091e035d8f6cc85070fb"
 };
+const phaseNames = ["literal-events", "expression-events", "mixed-events", "multiple-elements", "repeated-events"];
 
 function parseArgs(argv) {
-    const values = { sizes: [100, 1000, 10000], runs: 5, warmups: 1 };
+    const values = { sizes: [100, 1000, 10000], runs: 5, warmups: 1, phases: phaseNames };
     for (let i = 0; i < argv.length; i++) {
         const key = argv[i];
         if (!key.startsWith("--")) throw new Error(`Unexpected argument: ${key}`);
@@ -28,6 +29,7 @@ function parseArgs(argv) {
         if (!value || value.startsWith("--")) throw new Error(`Missing value for ${key}`);
         const name = key.slice(2);
         if (name === "sizes") values.sizes = value.split(",").map(Number);
+        else if (name === "phases") values.phases = value.split(",");
         else if (name === "runs" || name === "warmups") values[name] = Number(value);
         else if (["baseline-elements", "baseline-utils", "current-elements", "current-utils"].includes(name)) values[name] = path.resolve(value);
         else if (name.endsWith("-sha")) values[name] = value;
@@ -39,6 +41,7 @@ function parseArgs(argv) {
     if (!Number.isInteger(values.runs) || values.runs < 5) throw new Error("--runs must be an integer of at least 5");
     if (!Number.isInteger(values.warmups) || values.warmups < 1) throw new Error("--warmups must be an integer of at least 1");
     if (!values.sizes.length || values.sizes.some(size => !Number.isInteger(size) || size < 1)) throw new Error("--sizes must be positive integers");
+    if (!values.phases.length || values.phases.some(phase => !phaseNames.includes(phase))) throw new Error(`--phases must be selected from: ${phaseNames.join(", ")}`);
     return values;
 }
 
@@ -51,6 +54,7 @@ function verifyRevision(directory, label, requested, defaultPin) {
     if (!existsSync(path.join(directory, "package.json"))) throw new Error(`${label} is not a package checkout: ${directory}`);
     const actual = gitHead(directory);
     const expected = requested || defaultPin;
+    if (!expected) throw new Error(`${label} revision SHA is required`);
     if (actual !== expected) throw new Error(`${label} revision mismatch: expected ${expected}, found ${actual}`);
     return actual;
 }
@@ -65,26 +69,19 @@ const revisions = {
 
 const output = await mkdtemp(path.join(os.tmpdir(), "cocreate-cp04-benchmark-"));
 const variants = [
-    { name: "baseline", elements: options["baseline-elements"], utils: options["baseline-utils"], oldResolver: true },
-    { name: "current", elements: options["current-elements"], utils: options["current-utils"], oldResolver: false }
+    { name: "baseline", elements: options["baseline-elements"], utils: options["baseline-utils"] },
+    { name: "current", elements: options["current-elements"], utils: options["current-utils"] }
 ];
-const COMMON_RESOLVER = "@cocreate/element-prototype/src/getAttribute.js";
-
 async function buildVariant(variant) {
     const entry = path.join(output, `${variant.name}-entry.js`);
-    const resolverImport = variant.oldResolver
-        ? `import { resolveProperty } from ${JSON.stringify(path.join(variant.utils, "src/modules/object/resolveProperty.js"))};\n`
-        : "";
-    const resolverOption = variant.oldResolver ? ", resolveProperty" : "";
     await writeFile(entry, `
         import CoCreateEvents, { createEngine } from ${JSON.stringify(path.join(variant.elements, "src/events.js"))};
         import { getData, setData, queryElements } from ${JSON.stringify(path.join(variant.utils, "src/browser.js"))};
         import { evaluate } from "@cocreate/evaluate";
-        import { getAttribute } from "${COMMON_RESOLVER}";
-        ${resolverImport}
+        import { getAttributeAsync } from ${JSON.stringify(path.join(variant.elements, "src/prototype/getAttribute.js"))};
         CoCreateEvents.disconnect();
         window.CP04 = { createEngine, getData, setData, queryElements,
-            dependencies: { queryElements, evaluate, getAttribute${resolverOption} } };
+            dependencies: { queryElements, evaluate, getAttributeAsync } };
     `);
     const config = {
         mode: "production", target: "web", entry: { [variant.name]: entry },
@@ -116,15 +113,9 @@ const serve = createServer(async (request, response) => {
     } catch { response.writeHead(404); response.end(); }
 });
 
-const phases = [
-    "initialization", "collection", "collection-normalize", "direct-assignment",
-    "event-execution", "multiple-operations", "multiple-destinations",
-    "sync-method", "async-method", "listener-removal-disposal", "dom-removal-disposal"
-];
-
 async function measure(page, phase, size) {
     return page.evaluate(async ({ phase, size }) => {
-        const { createEngine, getData, queryElements, dependencies } = window.CP04;
+        const { createEngine, dependencies } = window.CP04;
         const root = document.createElement("main");
         document.body.replaceChildren(root);
         const make = html => {
@@ -139,49 +130,42 @@ async function measure(page, phase, size) {
             const value = await operation();
             return { ms: performance.now() - start, value };
         };
-        let source;
         let targets = [];
-
-        if (phase === "initialization") {
-            for (let i = 0; i < size; i++) make('<button click click.title="a,b"></button>');
-            const result = await time(() => createEngine(root, { ...dependencies, actions: { init() {} } }));
-            const ok = result.value.elements.size === size;
-            result.value.disconnect();
-            return { ms: result.ms, ok };
-        }
-        if (phase === "collection" || phase === "collection-normalize") {
-            targets = Array.from({ length: size }, () => make('<div collect.value="v"></div>'));
-            const result = await time(() => getData({ elements: targets, prefix: "collect", normalize: phase === "collection-normalize" }));
-            return { ms: result.ms, ok: Object.keys(result.value).length === 1 && result.value.value === "v" };
-        }
-        if (phase === "direct-assignment") {
-            const engine = createEngine(root, { ...dependencies, actions: { init() {} } });
-            const pairs = Array.from({ length: size }, () => [make('<button click click.$textContent="assigned"></button>'), make("<div></div>")]);
-            const result = await time(async () => {
-                for (const [from, to] of pairs) await engine.setValue(from, from, to, "click", []);
+        if (["literal-events", "expression-events", "mixed-events", "multiple-elements"].includes(phase)) {
+            const markup = phase === "literal-events" ? '<button click click.title="done"></button>'
+                : phase === "expression-events" ? '<button click click.title="$this.id"></button>'
+                    : phase === "mixed-events" ? '<button click click.title="done" click.$textContent="$this.id"></button>'
+                        : '<button click click.title="done"></button>';
+            targets = Array.from({ length: size }, (_, index) => {
+                const element = make(markup);
+                element.id = `event-${index}`;
+                return element;
             });
-            const ok = pairs.every(([, target]) => target.textContent === "assigned");
-            engine.disconnect();
-            return { ms: result.ms, ok };
-        }
-        if (["event-execution", "multiple-operations", "sync-method", "async-method"].includes(phase)) {
-            const markup = phase === "event-execution" ? '<button click click.title="done"></button>'
-                : phase === "multiple-operations" ? '<button click click.title="done" click.$textContent="done"></button>'
-                    : '<button click click.$model.call="value"></button>';
-            targets = Array.from({ length: size }, () => make(markup));
-            if (phase === "sync-method") for (const element of targets) element.model = { call(value) { this.result = value; } };
-            if (phase === "async-method") for (const element of targets) element.model = { call(value) { return Promise.resolve().then(() => { this.result = value; }); } };
             const engine = createEngine(root, { ...dependencies, actions: { init() {} } });
             const result = await time(async () => {
                 const completions = targets.map(element => new Promise(resolve => element.addEventListener("clickEnd", resolve, { once: true })));
                 for (const element of targets) element.click();
                 await Promise.all(completions);
             });
-            const ok = phase === "event-execution" ? targets.every(element => element.title === "done")
-                : phase === "multiple-operations" ? targets.every(element => element.title === "done" && element.textContent === "done")
-                    : targets.every(element => element.model.result === "value");
+            const ok = phase === "expression-events" ? targets.every(element => element.title === element.id)
+                : phase === "mixed-events" ? targets.every(element => element.title === "done" && element.textContent === element.id)
+                    : targets.every(element => element.title === "done");
             engine.disconnect();
-            return { ms: result.ms, ok };
+            return { ms: result.ms, ok, completedAssignments: size * (phase === "mixed-events" ? 2 : 1) };
+        }
+        if (phase === "repeated-events") {
+            const source = make('<button click click.title="done"></button>');
+            const engine = createEngine(root, { ...dependencies, actions: { init() {} } });
+            const result = await time(async () => {
+                for (let i = 0; i < size; i++) {
+                    const completion = new Promise(resolve => source.addEventListener("clickEnd", resolve, { once: true }));
+                    source.click();
+                    await completion;
+                }
+            });
+            const ok = source.title === "done";
+            engine.disconnect();
+            return { ms: result.ms, ok, completedAssignments: size };
         }
         if (phase === "multiple-destinations") {
             for (let i = 0; i < size; i++) make(`<div id="d${i}" class="dest"></div>`);
@@ -226,24 +210,45 @@ try {
     if (!browserPath) throw new Error("Chromium not found. Set PLAYWRIGHT_CHROMIUM_EXECUTABLE.");
     browser = await chromium.launch({ executablePath: browserPath, headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 
-    const results = { revisions, chromium: browserPath, runs: options.runs, warmups: options.warmups, measurements: {} };
+    const results = { revisions, chromium: browserPath, runs: options.runs, warmups: options.warmups, order: "alternating per trial", measurements: {} };
     const median = values => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
     for (const size of options.sizes) {
         results.measurements[size] = {};
-        for (const phase of phases) {
+        for (const phase of options.phases) {
             const row = results.measurements[size][phase] = {};
+            const pages = {};
+            const times = Object.fromEntries(variants.map(variant => [variant.name, []]));
+            let completedAssignments;
             for (const variant of variants) {
                 const page = await browser.newPage();
                 await page.goto(`http://127.0.0.1:${serve.address().port}/`);
                 await page.addScriptTag({ url: `http://127.0.0.1:${serve.address().port}/${variant.name}.bundle.js` });
-                const times = [];
-                for (let i = 0; i < options.warmups + options.runs; i++) {
-                    const trial = await measure(page, phase, size);
+                pages[variant.name] = page;
+            }
+            for (let i = 0; i < options.warmups + options.runs; i++) {
+                const order = i % 2 ? [...variants].reverse() : variants;
+                for (const variant of order) {
+                    const trial = await measure(pages[variant.name], phase, size);
                     assert.equal(trial.ok, true, `${variant.name}/${phase}/${size} output mismatch`);
-                    if (i >= options.warmups) times.push(trial.ms);
+                    if (trial.completedAssignments !== undefined) {
+                        completedAssignments ??= trial.completedAssignments;
+                        assert.equal(trial.completedAssignments, completedAssignments);
+                    }
+                    if (i >= options.warmups) times[variant.name].push(trial.ms);
                 }
-                await page.close();
-                row[variant.name] = { medianMs: median(times), minMs: Math.min(...times), maxMs: Math.max(...times), runsMs: times };
+            }
+            for (const page of Object.values(pages)) await page.close();
+            for (const variant of variants) {
+                const measured = times[variant.name];
+                const medianMs = median(measured);
+                row[variant.name] = {
+                    medianMs,
+                    minMs: Math.min(...measured),
+                    maxMs: Math.max(...measured),
+                    runsMs: measured,
+                    completedAssignments,
+                    assignmentsPerSecond: completedAssignments === undefined ? null : Math.round(completedAssignments * 1000 / medianMs)
+                };
             }
             const base = row.baseline.medianMs;
             row.percentDifference = base === 0 ? null : (row.current.medianMs - base) / base * 100;

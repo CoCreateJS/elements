@@ -49,7 +49,7 @@ test.before(async () => {
             evaluate,
             resolveProperty,
             queryElements: options => context.queryElements(options),
-            getAttribute: async (element, name) => {
+            getAttributeAsync: async (element, name) => {
                 const value = element.getAttribute?.(name);
                 return typeof value === "string" && value.includes("$")
                     ? await evaluate({ executeAST: value, node: element, sandbox: { $this: element } })
@@ -522,4 +522,20 @@ test("ordinary and explicit bindings distinguish an attribute from a same-named 
     await context.CoCreateEvents.setValue(source, source, target, "click");
     assert.equal(target.textContent, "property");
     assert.equal(target.getAttribute("textcontent"), "attribute");
+});
+
+test("explicit value operations preserve literal dollar expressions", async () => {
+    const source = {};
+    const attributes = new Map();
+    const target = {
+        getAttribute: key => attributes.get(key) ?? null,
+        setAttribute: (key, value) => attributes.set(key, String(value))
+    };
+    await context.CoCreateEvents.execute({ name: "click", ops: [["title", "$this.id", "value"]] }, {
+        source,
+        eventRoot: source,
+        eventSource: source,
+        destinations: [target]
+    });
+    assert.equal(target.getAttribute("title"), "$this.id");
 });

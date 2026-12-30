@@ -12,7 +12,7 @@ import { getData, queryElements, setData } from "@cocreate/utils";
 import actions from "./actions.js";
 import "./prototype/index.js";
 import observer from "@cocreate/observer";
-import { getAttribute } from "./prototype/getAttribute.js";
+import { getAttributeAsync } from "./prototype/getAttribute.js";
 import { on, once, off, emit } from "@cocreate/utils";
 
 export function createEngine(root = document, deps = {}) {
@@ -101,8 +101,8 @@ export function createEngine(root = document, deps = {}) {
    const [rawKey,rawValue,ast]=op;
    const resolved = ast === "value" ? rawValue : ast || payload !== undefined || eventSource !== source
     ? evaluateValue(rawValue,eventSource,payload)
-    : source && deps.getAttribute && source.getAttribute(prefix+'.'+rawKey)===rawValue
-     ? deps.getAttribute(source,prefix+'.'+rawKey) : !source && ast===false ? rawValue : evaluateValue(rawValue,eventSource,payload);
+    : source && deps.getAttributeAsync && source.getAttribute(prefix+'.'+rawKey)===rawValue
+     ? deps.getAttributeAsync(source,prefix+'.'+rawKey) : !source && ast===false ? rawValue : evaluateValue(rawValue,eventSource,payload);
    const value = resolved?.then ? await resolved : resolved;
    if (!isActive()) return assignments;
    await applyEntries(target,source,eventRoot,prefix,options,op,value,eventSource,isActive,assignments);
@@ -164,7 +164,7 @@ export function createEngine(root = document, deps = {}) {
    const context=source===el?eventSource:source;
    const operations = await collectOperations(source,plan.name);
    const assignments=callback?[]:undefined;
-   const declarations=await execute({...options,name:plan.name,ops:operations},{source,eventRoot:el,eventSource:context,payload:payload===undefined?event:payload,params,isActive:isSourceActive,destinations:targets,assignments});
+   const declarations=await execute({...options,name:plan.name,ops:operations},{source,eventRoot:el,eventSource:context,payload,params,isActive:isSourceActive,destinations:targets,assignments});
    if(callback){
     try {
      Promise.resolve(callback({...options,name:plan.name,ops:operations},{event,target:eventTarget,element:source,declarations,assignments})).catch(error=>console.error(error));
@@ -255,7 +255,7 @@ const engine = createEngine(document, {
     knownTargets,
     evaluate,
     queryElements,
-    getAttribute,
+    getAttributeAsync,
     actions,
     observer,
     getEditorDetails(element) {
