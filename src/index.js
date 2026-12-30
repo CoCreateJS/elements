@@ -29,6 +29,7 @@ import * as formHandler from "./formHandler.js";
 import * as iframeHandler from "./iframeHandler.js";
 import * as hrefHandler from "./hrefHandler.js";
 import events from "./events.js";
+import "./video.js";
 
 const { reset } = formHandler;
 

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<body>
+    <video
+        id="progress-video"
+        src="/video.mp4"
+        video-controls="progress"
+        video-on="timeupdate"
+        video.value="$this.currentTime"
+        controls>
+    </video>
+    <input id="progress" type="range">
+
+    <video
+        id="dimensions-video"
+        src="/video.mp4"
+        video-controls="width"
+        video-on="loadedmetadata"
+        video.value="$this.videoWidth"
+        controls>
+    </video>
+    <input id="width">
+
+    <video
+        id="frame-video"
+        src="/video.mp4"
+        video-controls="preview frame-reference"
+        video-on="frame"
+        video.canvas="$this.frame"
+        video.$frame="$this.frame"
+        controls>
+    </video>
+    <canvas id="preview"></canvas>
+    <div id="frame-reference"></div>
+</body>
+</html>

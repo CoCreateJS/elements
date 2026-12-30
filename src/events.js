@@ -164,7 +164,7 @@ export function createEngine(root = document, deps = {}) {
    const context=source===el?eventSource:source;
    const operations = await collectOperations(source,plan.name);
    const assignments=callback?[]:undefined;
-   const declarations=await execute({...options,name:plan.name,ops:operations},{source,eventRoot:el,eventSource:context,payload,params,isActive:isSourceActive,destinations:targets,assignments});
+   const declarations=await execute({...options,name:plan.name,ops:operations},{source,eventRoot:el,eventSource:context,payload:payload===undefined?event:payload,params,isActive:isSourceActive,destinations:targets,assignments});
    if(callback){
     try {
      Promise.resolve(callback({...options,name:plan.name,ops:operations},{event,target:eventTarget,element:source,declarations,assignments})).catch(error=>console.error(error));
