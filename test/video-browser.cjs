@@ -67,7 +67,6 @@ async function main() {
         assert.match(media.mime, /video\/webm/);
 
         await page.waitForFunction(() => document.querySelector("#progress-video").readyState >= 1);
-        await page.waitForFunction(() => document.querySelector("#width").value === "32");
         const playback = await page.evaluate(async () => {
             const progress = document.querySelector("#progress-video");
             const frame = document.querySelector("#frame-video");
@@ -75,6 +74,7 @@ async function main() {
             await Promise.all([progress.play(), frame.play()]);
             await pageWaitForTime(progress, 0.25);
             const firstPosition = Number(document.querySelector("#progress").value);
+            const timeAtProgressRead = progress.currentTime;
             const duration = progress.duration;
             const seekForward = waitFor(progress, "seeked");
             progress.currentTime = Math.min(duration * 0.8, Math.max(0.55, firstPosition + 0.3));
@@ -88,11 +88,13 @@ async function main() {
             await new Promise(resolve => setTimeout(resolve, 150));
             return {
                 firstPosition,
+                timeAtProgressRead,
                 duration,
                 forward,
                 backward,
                 continued: progress.currentTime > backward,
-                width: Number(document.querySelector("#width").value),
+                widthValue: document.querySelector("#width").value,
+                progressValue: document.querySelector("#progress").value,
                 frameAttribute: document.querySelector("#preview").getAttribute("canvas"),
                 frameReferenceIsVideo: document.querySelector("#frame-reference").frame === frame,
                 requestVideoFrameCallback: typeof frame.requestVideoFrameCallback
@@ -110,11 +112,13 @@ async function main() {
                 });
             }
         });
-        assert.ok(playback.firstPosition > 0);
+        console.log(`Chromium native video observed: WebM ${media.bytes} bytes; width binding ${JSON.stringify(playback.widthValue)}; progress binding ${JSON.stringify(playback.progressValue)} at currentTime ${playback.timeAtProgressRead.toFixed(2)}s; seek ${playback.forward.toFixed(2)}s -> ${playback.backward.toFixed(2)}s; continued ${playback.continued}; frame reference identity ${playback.frameReferenceIsVideo}`);
+        assert.ok(Math.abs(playback.firstPosition - playback.timeAtProgressRead) < 0.15,
+            "video.value should receive currentTime on timeupdate");
         assert.ok(playback.duration > playback.forward);
         assert.ok(playback.forward > playback.backward, "forward and backward seeking should change currentTime");
         assert.equal(playback.continued, true, "playback should continue after seeking");
-        assert.equal(playback.width, 32);
+        assert.equal(playback.widthValue, "32", "video.value should receive videoWidth on loadedmetadata");
         assert.equal(playback.requestVideoFrameCallback, "function");
         assert.equal(playback.frameReferenceIsVideo, true,
             "the existing $property assignment should preserve the native video object identity");

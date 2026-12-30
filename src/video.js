@@ -2,10 +2,8 @@ import Events from "./events.js";
 import observer from "@cocreate/observer";
 
 const states = new WeakMap();
-const activeVideos = new Set();
 const observerName = "CoCreateVideoFrames";
-const frameEvents = [
-    "play",
+const lifecycleEvents = [
     "playing",
     "pause",
     "seeking",
@@ -16,24 +14,18 @@ const frameEvents = [
     "loadedmetadata"
 ];
 
-function eventNames(value) {
-    return (value || "").split(",").map(name => name.trim()).filter(Boolean);
+function hasEvent(value, event) {
+    return (value || "").split(",").some(name => name.trim() === event);
 }
 
 function frameOptions(video) {
-    const on = eventNames(video.getAttribute("video-on"));
-    const once = eventNames(video.getAttribute("video-once"));
-    if (!on.includes("frame") && !once.includes("frame")) return null;
-
-    return {
-        signature: JSON.stringify([on, once]),
-        once: once.includes("frame"),
-        continuous: on.includes("frame") && !once.includes("frame")
-    };
+    const on = hasEvent(video.getAttribute("video-on"), "frame");
+    const once = hasEvent(video.getAttribute("video-once"), "frame");
+    return on || once ? { on: on && !once, once } : null;
 }
 
 function matchesVideoEvent(payload, _source, video) {
-    return (payload?.video || payload?.target) === video;
+    return payload?.video === video || payload?.target === video;
 }
 
 function exposeFrame(video) {
@@ -48,24 +40,23 @@ function cancelFrame(state) {
     state.generation++;
     if (state.callbackId === null) return;
 
-    const callbackId = state.callbackId;
+    state.video.cancelVideoFrameCallback?.(state.callbackId);
     state.callbackId = null;
-    state.video.cancelVideoFrameCallback?.(callbackId);
 }
 
 function canObserve(state) {
-    const { video } = state;
-    return !state.disposed && video.isConnected &&
-        !video.paused && !video.ended && !video.seeking &&
+    const video = state.video;
+    return video.isConnected && !video.paused && !video.ended && !video.seeking &&
         !state.awaitingMetadata && !state.onceFired;
 }
 
 function requestFrame(state) {
+    const video = state.video;
     if (!canObserve(state) || state.callbackId !== null ||
-        typeof state.video.requestVideoFrameCallback !== "function") return;
+        typeof video.requestVideoFrameCallback !== "function") return;
 
     const generation = state.generation;
-    const callbackId = state.video.requestVideoFrameCallback(async (now, metadata) => {
+    state.callbackId = video.requestVideoFrameCallback(async (now, metadata) => {
         if (generation !== state.generation) return;
         state.callbackId = null;
         if (!canObserve(state)) return;
@@ -73,8 +64,8 @@ function requestFrame(state) {
         if (state.once) state.onceFired = true;
         try {
             await Events.emit("frame", {
-                video: state.video,
-                frame: state.video,
+                video,
+                frame: video,
                 now,
                 metadata,
                 await: true
@@ -83,50 +74,22 @@ function requestFrame(state) {
             console.error("CoCreate video frame event failed:", error);
         }
 
-        if (generation === state.generation && state.continuous && canObserve(state))
+        if (generation === state.generation && state.on && canObserve(state))
             requestFrame(state);
     });
-    state.callbackId = callbackId;
 }
 
-function listen(state) {
-    const { video } = state;
-    for (const type of frameEvents) {
-        const listener = () => {
-            if (type === "pause" || type === "ended") {
-                cancelFrame(state);
-            } else if (type === "seeking") {
-                cancelFrame(state);
-            } else if (type === "seeked") {
-                requestFrame(state);
-            } else if (type === "emptied" || type === "loadstart") {
-                state.awaitingMetadata = true;
-                cancelFrame(state);
-            } else if (type === "loadedmetadata") {
-                state.awaitingMetadata = false;
-                requestFrame(state);
-            } else {
-                requestFrame(state);
-            }
-        };
-        video.addEventListener(type, listener);
-        state.listeners.push([type, listener]);
-    }
-}
-
-export function disposeVideo(video) {
+function disposeVideo(video) {
     const state = states.get(video);
     if (!state) return;
 
-    state.disposed = true;
     cancelFrame(state);
     for (const [type, listener] of state.listeners)
         video.removeEventListener(type, listener);
     states.delete(video);
-    activeVideos.delete(video);
 }
 
-export function initializeVideo(video) {
+function initializeVideo(video) {
     if (!video || video.tagName !== "VIDEO") return;
     const options = frameOptions(video);
     if (!options) {
@@ -139,24 +102,34 @@ export function initializeVideo(video) {
     if (!state) {
         state = {
             video,
-            signature: options.signature,
             callbackId: null,
             generation: 0,
             listeners: [],
+            on: options.on,
             once: options.once,
-            continuous: options.continuous,
             onceFired: false,
-            awaitingMetadata: false,
-            disposed: false
+            awaitingMetadata: false
         };
         states.set(video, state);
-        activeVideos.add(video);
-        listen(state);
-    } else if (state.signature !== options.signature) {
+        for (const type of lifecycleEvents) {
+            const listener = () => {
+                if (type === "pause" || type === "seeking" || type === "ended") {
+                    cancelFrame(state);
+                } else if (type === "emptied" || type === "loadstart") {
+                    state.awaitingMetadata = true;
+                    cancelFrame(state);
+                } else {
+                    if (type === "loadedmetadata") state.awaitingMetadata = false;
+                    requestFrame(state);
+                }
+            };
+            video.addEventListener(type, listener);
+            state.listeners.push([type, listener]);
+        }
+    } else if (state.on !== options.on || state.once !== options.once) {
         cancelFrame(state);
-        state.signature = options.signature;
+        state.on = options.on;
         state.once = options.once;
-        state.continuous = options.continuous;
         state.onceFired = false;
     }
 
@@ -178,11 +151,6 @@ function onMutation(mutation) {
         }
     }
     initializeVideo(video);
-}
-
-export function disconnectVideoFrames() {
-    observer.uninit(observerName);
-    for (const video of activeVideos) disposeVideo(video);
 }
 
 Events.initPrefix("video", [], matchesVideoEvent);

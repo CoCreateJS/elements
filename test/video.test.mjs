@@ -20,7 +20,7 @@ function createHarness() {
         uninit(name) { observers.delete(name); }
     };
     const document = { querySelectorAll: () => [] };
-    const api = new Function("Events", "observer", "document", `${source}\nreturn { initializeVideo, disposeVideo, disconnectVideoFrames };`)(Events, observer, document);
+    const api = new Function("Events", "observer", "document", `${source}\nreturn { initializeVideo, disposeVideo };`)(Events, observer, document);
     class Video {
         constructor(attributes = {}) {
             this.tagName = "VIDEO";
