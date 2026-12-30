@@ -111,7 +111,7 @@ try {
         }
         const results = JSON.parse(await page.locator("#results").innerText());
         const failed = results.filter(result => !result.pass);
-        assert.equal(results.length, 50);
+        assert.equal(results.length, 61);
         summary.isolated = { total: results.length, passed: results.length - failed.length, failed };
         console.log("isolated", JSON.stringify(summary.isolated));
         await page.close();

@@ -68,10 +68,12 @@ const variants = [
     { name: "baseline", elements: options["baseline-elements"], utils: options["baseline-utils"], oldResolver: true },
     { name: "current", elements: options["current-elements"], utils: options["current-utils"], oldResolver: false }
 ];
-const COMMON_RESOLVER = "@cocreate/element-prototype/src/getAttribute.js";
-
 async function buildVariant(variant) {
     const entry = path.join(output, `${variant.name}-entry.js`);
+    const attributeImport = variant.oldResolver
+        ? `import { getAttribute } from ${JSON.stringify(path.join(variant.elements, "src/prototype/getAttribute.js"))};\n`
+        : `import { getAttributeAsync } from ${JSON.stringify(path.join(variant.elements, "src/prototype/getAttribute.js"))};\n`;
+    const attributeOption = variant.oldResolver ? "getAttribute" : "getAttributeAsync";
     const resolverImport = variant.oldResolver
         ? `import { resolveProperty } from ${JSON.stringify(path.join(variant.utils, "src/modules/object/resolveProperty.js"))};\n`
         : "";
@@ -80,11 +82,11 @@ async function buildVariant(variant) {
         import CoCreateEvents, { createEngine } from ${JSON.stringify(path.join(variant.elements, "src/events.js"))};
         import { getData, setData, queryElements } from ${JSON.stringify(path.join(variant.utils, "src/browser.js"))};
         import { evaluate } from "@cocreate/evaluate";
-        import { getAttribute } from "${COMMON_RESOLVER}";
+        ${attributeImport}
         ${resolverImport}
         CoCreateEvents.disconnect();
         window.CP04 = { createEngine, getData, setData, queryElements,
-            dependencies: { queryElements, evaluate, getAttribute${resolverOption} } };
+            dependencies: { queryElements, evaluate, ${attributeOption}${resolverOption} } };
     `);
     const config = {
         mode: "production", target: "web", entry: { [variant.name]: entry },
