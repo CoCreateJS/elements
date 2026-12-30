@@ -102,8 +102,7 @@ export function createEngine(root = document, deps = {}) {
    const resolved = ast === "value" ? rawValue : ast || payload !== undefined || eventSource !== source
     ? evaluateValue(rawValue,eventSource,payload)
     : source && deps.getAttributeAsync && source.getAttribute(prefix+'.'+rawKey)===rawValue
-     ? typeof rawValue === 'string' && !rawValue.includes('$') && !(rawValue.startsWith('`') && rawValue.indexOf('`',1)===rawValue.length-1)
-      ? rawValue : deps.getAttributeAsync(source,prefix+'.'+rawKey) : !source && ast===false ? rawValue : evaluateValue(rawValue,eventSource,payload);
+     ? deps.getAttributeAsync(source,prefix+'.'+rawKey) : !source && ast===false ? rawValue : evaluateValue(rawValue,eventSource,payload);
    const value = resolved?.then ? await resolved : resolved;
    if (!isActive()) return assignments;
    await applyEntries(target,source,eventRoot,prefix,options,op,value,eventSource,isActive,assignments);

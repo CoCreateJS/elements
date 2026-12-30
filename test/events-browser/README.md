@@ -1,51 +1,35 @@
-# CP04 Events validation
+# Events browser validation
 
-These scripts validate the isolated Events engine with the checked out Utils implementation and benchmark exact Elements/Utils pairs. They emit results to stdout and remove generated bundles when finished.
+These scripts run the isolated Events engine in Chromium with the checked out Elements and Utils implementations. Generated bundles and reports are temporary.
 
 ## Isolated Chromium suite
 
-From the Elements checkout, with the corresponding Utils checkout adjacent at `../utils`:
+Run from the Elements checkout with its linked dependencies:
 
 ```sh
 node test/events-browser/run.mjs
 ```
 
-The runner reports all 50 fixture cases and then runs Editor insertion, bundled client, shared-data and disposal integration checks. The bundled JSON declaration `click='{"title":"$this.id"}'` currently fails and remains an asserted regression; the runner exits nonzero when it is reproduced.
+The runner reports 61 isolated fixture cases, then checks Editor insertion, bundled client, shared-data, and disposal integration. Existing bundled JSON and shared-data failures are reported by the integration checks.
 
-## Exact revision benchmarks
+## EV01 and EV01.1 benchmark
 
-Create four detached checkouts, preserving the `elements` and `utils` sibling layout. For example, from the CoCreateJS workspace root:
-
-```sh
-git -C modules/elements worktree add --detach /tmp/cp04-baseline-elements 2ce9a89b1624a2bb004b6fbcfe1400372387ecfc
-git -C modules/utils worktree add --detach /tmp/cp04-baseline-utils 2b1419cb0a147939fdea0dadba54ee5a69d4f10
-git -C modules/elements worktree add --detach /tmp/cp04-current-elements 0879286e2b75229de240d1abc49fea7c276ac480
-git -C modules/utils worktree add --detach /tmp/cp04-current-utils 19b96513c71f862bf83b3daa13a5f326321d3e1b
-```
-
-Run from the Elements checkout that has the shared `node_modules` dependencies:
+Use detached Elements checkouts at EV01 and EV01.1 with the same Utils checkout:
 
 ```sh
 node test/events-browser/benchmark.mjs \
-  --baseline-elements /tmp/cp04-baseline-elements \
-  --baseline-utils /tmp/cp04-baseline-utils \
-  --current-elements /tmp/cp04-current-elements \
-  --current-utils /tmp/cp04-current-utils
+  --baseline-elements /path/to/ev01-elements \
+  --baseline-elements-sha 5b6e34d13800d4295fa719a4640ea4cff6b144a3 \
+  --baseline-utils /path/to/utils \
+  --baseline-utils-sha 3a6d3f004ba3de627fb6091e035d8f6cc85070fb \
+  --current-elements /path/to/ev011-elements \
+  --current-elements-sha <ev011-commit> \
+  --current-utils /path/to/utils \
+  --current-utils-sha 3a6d3f004ba3de627fb6091e035d8f6cc85070fb
 ```
 
-The script verifies each checkout's exact pinned SHA, bundles each Elements revision against its paired Utils revision, checks output equivalence, performs one warm-up and five measured runs by default at 100, 1,000 and 10,000 elements, and prints median/min/max and percentage differences. Override revisions only with matching `--*-sha` options. `--sizes`, `--runs` (minimum five), and `--warmups` can be used for a smaller diagnostic run.
+The benchmark alternates candidate order on each trial. Default workloads cover literal, expression, mixed, multi-element, and repeated events at 100, 1,000, and 10,000 assignments. It runs one warm-up and five measured trials and reports minimum, median, maximum, completed-assignment throughput, and relative difference. `--phases`, `--sizes`, `--runs` (minimum five), and `--warmups` select a smaller matrix.
 
 ## CPU profiling
 
-Profile event execution or synchronous/asynchronous method calls at a chosen size and exact checkout pair. For example:
-
-```sh
-node test/events-browser/profile.mjs \
-  --elements /tmp/cp04-current-elements \
-  --utils /tmp/cp04-current-utils \
-  --elements-sha 0879286e2b75229de240d1abc49fea7c276ac480 \
-  --utils-sha 19b96513c71f862bf83b3daa13a5f326321d3e1b \
-  --phase event-execution --size 10000
-```
-
-`--phase` accepts `event-execution`, `sync-method`, or `async-method`. Output includes the exact revisions, Chromium sampling profile nodes and source locations. Profiling output is printed only; redirect it outside the repository when retaining a report.
+Profile an Elements/Utils checkout pair with `test/events-browser/profile.mjs`. The script prints exact revisions and source-mapped Chromium sampling nodes; redirect output outside the repository if retaining a report.
