@@ -255,17 +255,64 @@ If you have not purchased a commercial license and intend to use this software f
 Event namespaces accept JSON objects, dotted operation attributes and explicit key declarations through Utils `getData()`. The collection precedence is JSON, dotted attributes, then explicit keys.
 
 ```html
-<button click-controls="panel, status" click.class="active,inactive">Toggle</button>
+<button click-controls="panel status" click.class="active,inactive">Toggle</button>
 <div id="panel"></div>
 <div id="status"></div>
 ```
 
-The controls option accepts comma-separated document IDs without a hash prefix. Empty, duplicate and missing IDs are ignored. Controls take precedence over query destinations. Without either option, the source element is the default destination.
+The controls option accepts whitespace-separated document IDs without a hash prefix. Empty, duplicate and missing IDs are ignored. Controls take precedence over query destinations. Without either option, the source element is the default destination.
 
 Events evaluates operations sequentially and delegates ordinary assignment to Utils `setData()` with cycling enabled. Ordinary keys address attributes; dollar-prefixed keys address properties or methods. Editor-aware insertion and event lifecycle remain in Elements. Destination CRUD keys do not intercept direct event operations.
 
 Run the Node, bundled browser and Events browser regression suites after synchronizing the local Utils dependency with its dev branch.
 
+
+## Native video events
+
+Elements registers the `video` event prefix for native HTML video elements. Playback, seeking, decoding and media loading remain browser responsibilities. Declare native events with comma-separated `video-on` or `video-once` values. The additional `frame` event uses native `requestVideoFrameCallback()` when supported and is opt-in.
+
+```html
+<video id="movie" src="/video.mp4" muted playsinline controls
+    video-controls="preview"
+    video-on="loadstart,loadeddata,frame,seeked"
+    video.$redraw="$undefined"></video>
+
+<button click-controls="movie" click.$play="$undefined">Play</button>
+<button click-controls="movie" click.$pause="$undefined">Pause</button>
+```
+
+The preview target must supply its own redraw method, for example through CoCreate Canvas. Elements does not import Canvas or manage graphical objects. Native loadeddata and seeked events allow initial and paused-frame redraws; frame observation runs during playback and stops while paused, seeking, ended or disconnected. A frame declaration exposes `video.frame` as the native video element itself, not a copied bitmap. The shared frame event carries video, frame, now and native metadata. Frame callbacks are not a guaranteed editing clock. Use `video-once="frame"` for a one-time frame subscription.
+
+### Independent timeline controls
+
+Separate event prefixes allow the same video to update different destinations independently. For example, add the following attributes to the video above:
+
+```html
+event="timeline"
+timeline-controls="position"
+timeline-on="loadedmetadata,loadeddata,timeupdate,seeked"
+timeline.$value="$this.currentTime"
+timeline.max="$this.duration"
+```
+
+Use a range input and register a custom scrub prefix through the existing Events API:
+
+```html
+<input id="position" type="range" min="0" max="0" step="0.01"
+    scrub-controls="movie" scrub-on="input"
+    scrub.$currentTime="$this.value">
+<script>
+CoCreate.elements.events.initPrefix(
+    "scrub",
+    ["input"],
+    event => event?.detail?.skip !== true
+);
+</script>
+```
+
+Register the prefix after Elements loads. The predicate ignores synthetic input events marked by CoCreate setValue(), preventing playback-driven range updates from triggering seeks. Ordinary value attributes are not equivalent to setting a range input's live value. Keep timeline operations separate from graphical redraw operations.
+
+Multiple targets can be controlled with whitespace-separated IDs, for example `click-controls="movie-a movie-b"`. Coordinated native play, pause and seek operations do not guarantee frame-accurate synchronization. See the [Canvas documentation](https://github.com/CoCreateJS/canvas) for graphical composition and static image exports.
 
 ### Experimental State candidate
 
