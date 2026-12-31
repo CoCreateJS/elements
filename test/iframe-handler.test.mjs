@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import test from 'node:test';
 
-const source = await readFile(new URL('../src/iframeHandler.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../src/iframe.js', import.meta.url), 'utf8');
 class EventTarget {
     listeners = new Map();
     addEventListener(type, callback) {

@@ -25,9 +25,9 @@ import "./prototype/index.js";
 import actions from "./actions.js";
 import * as awareness from "./awareness.js";
 import * as getData from "./get-data.js";
-import * as formHandler from "./formHandler.js";
-import * as iframeHandler from "./iframeHandler.js";
-import * as hrefHandler from "./hrefHandler.js";
+import * as formHandler from "./form.js";
+import * as iframeHandler from "./iframe.js";
+import * as hrefHandler from "./href.js";
 import events from "./events.js";
 import "./video.js";
 

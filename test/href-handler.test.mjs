@@ -27,7 +27,7 @@ async function setup() {
         '@cocreate/utils': { queryElements: () => targets }
     };
     const context = vm.createContext({ document, location, URL, window: { open: (...args) => opened.push(args) } });
-    const module = new vm.SourceTextModule(await readFile(new URL('../src/hrefHandler.js', import.meta.url), 'utf8'), { context });
+    const module = new vm.SourceTextModule(await readFile(new URL('../src/href.js', import.meta.url), 'utf8'), { context });
     await module.link(name => {
         const exports = stubs[name];
         return new vm.SyntheticModule(Object.keys(exports), function () {

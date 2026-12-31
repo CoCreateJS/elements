@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import test from 'node:test';
 
-const source = await readFile(new URL('../src/formHandler.js', import.meta.url), 'utf8');
+const source = await readFile(new URL('../src/form.js', import.meta.url), 'utf8');
 
 async function run(options = {}) {
     let clicked = 0, prevented = 0, queried = 0;
