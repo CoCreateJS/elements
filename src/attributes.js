@@ -1,4 +1,4 @@
-import { setAttributeNames } from "@cocreate/utils";
+import config from "@cocreate/config";
 
 export const attributes = {
     host: "host",
@@ -23,21 +23,39 @@ export const attributes = {
     room: "room"
 };
 
-window.CoCreateConfig ||= {};
-if (!window.CoCreateConfig.attributes) window.CoCreateConfig.attributes = attributes;
-else setAttributeNames(attributes, false);
+function resolveAttributeNames(configured = {}) {
+    const namesByValue = {};
+    for (const name of Object.keys(configured)) namesByValue[configured[name]] = name;
+    for (const [name, value] of Object.entries(attributes))
+        if (!namesByValue[value]) namesByValue[value] = name;
 
-// HTML attribute names are lowercase, including when another module
-// initialized the registry using the former camel-case spelling.
-if (window.CoCreateConfig.attributes.organizationId === "organizationId" &&
-    !window.CoCreateConfig.attributes.organizationid)
-    window.CoCreateConfig.attributes.organizationid = "organizationId";
+    const names = {};
+    for (const value of Object.keys(namesByValue)) names[namesByValue[value]] = value;
 
-// Indexing is internal to DB; remove a stale Elements registration.
-if (window.CoCreateConfig.attributes.index === "index")
-    delete window.CoCreateConfig.attributes.index;
+    // HTML attribute names are lowercase, including when another module
+    // initialized the registry using the former camel-case spelling.
+    if (names.organizationId === "organizationId" && !names.organizationid)
+        names.organizationid = "organizationId";
 
-// Field renames use the native $rename update operator.
-for (const name of ["updateName", "updatename"])
-    if (window.CoCreateConfig.attributes[name] === "updateName")
-        delete window.CoCreateConfig.attributes[name];
+    // Indexing is internal to DB; remove stale Elements registrations.
+    if (names.index === "index") delete names.index;
+
+    // Field renames use the native $rename update operator.
+    for (const name of ["updateName", "updatename"])
+        if (names[name] === "updateName") delete names[name];
+
+    return names;
+}
+
+// Config initialization must finish before Elements is imported so configured
+// attribute overrides are available alongside these module-owned defaults.
+const attributeNames = resolveAttributeNames(config.get("attributes") || {});
+
+export function getElementAttributes(element) {
+    const values = {};
+    for (const attribute of element.attributes || []) {
+        const name = attributeNames[attribute.name];
+        if (name) values[name] = element.getAttribute(attribute.name);
+    }
+    return values;
+}

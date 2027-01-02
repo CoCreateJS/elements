@@ -7,7 +7,10 @@ import { test } from "node:test";
 const observers = [];
 const actions = [];
 const listeners = new Map();
-globalThis.awarenessTest = { observers, listeners, actions, attributeReads: 0 };
+globalThis.awarenessTest = {
+    observers, listeners, actions, configReads: 0,
+    configAttributes: { index: "index", updateName: "updateName", updatename: "updateName", customOrg: "organizationId" }
+};
 // Exercise the real Utils getData implementation while isolating the other
 // browser dependencies.
 const getDataUrl = new URL("./modules/dom/getData.js", import.meta.resolve("@cocreate/utils/browser")).href;
@@ -34,18 +37,14 @@ const moduleSources = {
         export { queryElements as queryElementsFromUtils } from ${JSON.stringify(queryElementsUrl)};
         import { queryElements as queryElementsFromUtils } from ${JSON.stringify(queryElementsUrl)};
         export const queryElements = options => options.element.filterTargets ?? queryElementsFromUtils(options);
-        export function setAttributeNames(attributes) {
-            Object.assign(window.CoCreateConfig.attributes, attributes);
-        }
-        export function getAttributes(element) {
-            globalThis.awarenessTest.attributeReads++;
-            const result = {};
-            for (const name of Object.keys(element.attributes)) {
-                const variable = window.CoCreateConfig.attributes[name];
-                if (variable) result[variable] = element.getAttribute(name);
+    `,
+    "@cocreate/config": `
+        export default {
+            get(key) {
+                globalThis.awarenessTest.configReads++;
+                return key === "attributes" ? globalThis.awarenessTest.configAttributes : null;
             }
-            return result;
-        }
+        };
     `,
     "@cocreate/evaluate": "export const evaluate = async options => globalThis.awarenessTest.evaluate?.(options) ?? options.executeAST;",
 };
@@ -143,7 +142,7 @@ let execute = async payload => {
         ...(payload.filter ? { filter: pageMetadata(payload, object) } : {})
     };
 };
-globalThis.window = { CoCreateConfig: { attributes: { index: "index", updateName: "updateName", updatename: "updateName" } }, CoCreate: { db: { execute: (payload, options) => {
+globalThis.window = { CoCreate: { db: { execute: (payload, options) => {
     requests.push(payload);
     requestOptions.push(options);
     return execute(payload);
@@ -235,12 +234,12 @@ test("isolated leaf awareness contract", async t => {
     await t.test("methods reuse initialized attributes and retain explicit transport options", async () => {
         standalone.attributes.broadcast = "false";
         standalone.attributes["broadcast-sender"] = "true";
-        standalone.attributes.organizationid = "org";
+        standalone.attributes.customOrg = "org";
         standalone.attributes.upsert = "true";
         standalone.attributes.title = "not a CRUD attribute";
         mutate("awarenessAttributes", standalone);
         await settle();
-        const count = globalThis.awarenessTest.attributeReads;
+        const count = globalThis.awarenessTest.configReads;
         const read = await standalone.read();
         assert.equal(read.broadcast, false);
         assert.equal(read.broadcastSender, true);
@@ -255,7 +254,7 @@ test("isolated leaf awareness contract", async t => {
             organizationId: "org", broadcast: false, broadcastSender: true, upsert: true,
             object: [{ uuid: "two", name: "Changed" }]
         });
-        assert.equal(globalThis.awarenessTest.attributeReads, count);
+        assert.equal(globalThis.awarenessTest.configReads, count);
         delete standalone.attributes.broadcast;
         delete standalone.attributes.upsert;
         mutate("awarenessAttributes", standalone);
@@ -383,9 +382,10 @@ test("isolated leaf awareness contract", async t => {
             ["database", { storage: "production", database: "database-id" }, { storage: "production" }],
             ["array", { storage: "production", database: "app", array: "array-id" }, { storage: "production", database: "app" }]
         ];
-        assert.equal(Object.hasOwn(window.CoCreateConfig.attributes, "index"), false);
-        assert.equal(Object.hasOwn(window.CoCreateConfig.attributes, "updateName"), false);
-        assert.equal(Object.hasOwn(window.CoCreateConfig.attributes, "updatename"), false);
+        assert.equal(window.CoCreateConfig, undefined);
+        assert.deepEqual(globalThis.awarenessTest.configAttributes, {
+            index: "index", updateName: "updateName", updatename: "updateName", customOrg: "organizationId"
+        });
         for (const [type, attributes, scope] of fixtures) {
             const field = new Element("h1", { ...attributes, key: "name", index: "ignored" });
             initialize(field);

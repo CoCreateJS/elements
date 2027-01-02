@@ -5,8 +5,8 @@ import Observer from "@cocreate/observer";
 import { on, off } from "@cocreate/utils";
 import { getFilters, hasFilter } from "./filter.js";
 import { evaluate } from "@cocreate/evaluate";
-import { getAttributes, getData, getValueFromObject, queryElements } from "@cocreate/utils";
-import { attributes } from "./attributes.js";
+import { getData, getValueFromObject, queryElements } from "@cocreate/utils";
+import { attributes, getElementAttributes } from "./attributes.js";
 
 const resources = ["object", "array", "database", "storage"];
 const selector = "[key], [render-query], [data-prefix], " + resources.map(resource => `[${resource}]`).join(", ");
@@ -25,12 +25,12 @@ function selectAttributes(properties, names) {
 function getBinding(element) {
     const isForm = element.matches("form");
     const form = element.closest("form");
-    let data = getAttributes(element);
+    let data = getElementAttributes(element);
     const ownType = resources.find(type => Object.hasOwn(data, type));
     // An object inside a form is independently bound only with its own array.
     const independent = ownType && (ownType !== "object" || Object.hasOwn(data, "array"));
     const owner = isForm || !form || independent ? element : form;
-    const formProperties = form && form !== element ? getAttributes(form) : {};
+    const formProperties = form && form !== element ? getElementAttributes(form) : {};
     const resource = owner === element ? data : formProperties;
     const isUpsert = enabled(data.isUpsert ?? resource.isUpsert);
     const type = resources.find(type => Object.hasOwn(resource, type));
@@ -722,7 +722,7 @@ Actions.init([
                 // Validate every explicit target before issuing any destructive request.
                 const groups = new Map();
                 for (const target of targets) {
-                    const properties = getAttributes(target);
+                    const properties = getElementAttributes(target);
                     const { object, array } = properties;
                     if (typeof object !== "string" || !object.trim() || object === "pending" ||
                         typeof array !== "string" || !array.trim() || disabled(properties.isDb))
